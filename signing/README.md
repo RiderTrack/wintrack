@@ -1,6 +1,8 @@
 # 🔑 Firma estable del APK — `signing/`
 
-`trackstack.keystore.b64` es la clave RSA que firma **todos** los release APKs de TrackStack/WinTrack. La usa `build-apk.yml` cuando no existe el secret `KEYSTORE_BASE64` (si el secret se configura, gana el secret).
+`trackstack.keystore.b64` es la clave RSA que firma **todos** los release APKs de TrackStack/WinTrack. `build-apk.yml` la usa **siempre que exista** (prioridad sobre el secret `KEYSTORE_BASE64`).
+
+> ⚠️ **2026-12-20**: los Secrets del repo (`KEYSTORE_BASE64`, `KEY_ALIAS`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD`) se actualizaron a las 15:00 UTC con un keystore **nuevo** ("WinTrack"), cuya firma no coincide con la de las instalaciones existentes → el APK r7 firmado con ella se cerraba al abrir / no instalaba encima. El workflow ahora prioriza SIEMPRE esta clave original. Para volver a usar Secrets, primero verificá que el secret contenga ESTA misma clave (o desinstalá la app una vez y aceptá la firma nueva para siempre).
 
 | Dato | Valor |
 | --- | --- |

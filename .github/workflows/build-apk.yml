@@ -151,11 +151,16 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
 
-      # 🔑 KEYSTORE ESTABLE — prioridad: Secrets > repo (signing/) > temporario.
-      # Secrets del repo (configurados por API): KEYSTORE_BASE64,
-      # KEYSTORE_PASSWORD, KEY_ALIAS y KEY_PASSWORD. Mientras estén, TODA
-      # build sale con la MISMA firma → el APK se instala ENCIMA del
-      # anterior sin desinstalar (Android exige misma firma para actualizar).
+      # 🔑 KEYSTORE ESTABLE — prioridad: repo (signing/) > Secrets.
+      #
+      # ⚠️ FIX (2026-12-20): los Secrets (KEYSTORE_BASE64 etc., actualizados
+      # hoy 15:00) contienen un keystore NUEVO "WinTrack" cuya firma NO
+      # coincide con la de las instalaciones existentes (firma original
+      # "TrackStack" de signing/), lo que hacía que la app se cerrara al
+      # abrir / no instalara encima. La clave de signing/ es la ORIGINAL,
+      # la misma de todos los APKs que funcionaban → mientras exista,
+      # SIEMPRE gana ella para que toda build se instale encima de la
+      # anterior (Android exige misma firma para actualizar).
       - name: Restore signing keystore (estable)
         env:
           KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -163,14 +168,14 @@ jobs:
           KS_PASS_IN: ${{ secrets.KEYSTORE_PASSWORD }}
           KS_KEY_IN: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ] && [ -n "$KS_PASS_IN" ] && [ -n "$KS_ALIAS_IN" ]; then
-            echo "✅ Keystore ESTABLE desde Secrets (alias $KS_ALIAS_IN)"
-            echo "$KS_B64" | base64 -d > release.keystore
-            printf '%s\n' "KS_ALIAS=$KS_ALIAS_IN" "KS_PASS=$KS_PASS_IN" "KEY_PASS=${KS_KEY_IN:-$KS_PASS_IN}" >> "$GITHUB_ENV"
-          elif [ -f signing/trackstack.keystore.b64 ]; then
-            echo "⚠️ Secrets incompletos — usando keystore público de signing/ (firma DISTINTA a la de Secrets)"
+          if [ -f signing/trackstack.keystore.b64 ]; then
+            echo "✅ Keystore ESTABLE de signing/ — firma original (la de todas las instalaciones)"
             base64 -d signing/trackstack.keystore.b64 > release.keystore
             printf '%s\n' "KS_ALIAS=trackstack" "KS_PASS=trackstack123" "KEY_PASS=trackstack123" >> "$GITHUB_ENV"
+          elif [ -n "$KS_B64" ] && [ -n "$KS_PASS_IN" ] && [ -n "$KS_ALIAS_IN" ]; then
+            echo "⚠️ signing/ no existe — usando keystore de Secrets (alias $KS_ALIAS_IN)"
+            echo "$KS_B64" | base64 -d > release.keystore
+            printf '%s\n' "KS_ALIAS=$KS_ALIAS_IN" "KS_PASS=$KS_PASS_IN" "KEY_PASS=${KS_KEY_IN:-$KS_PASS_IN}" >> "$GITHUB_ENV"
           else
             echo "🆕 Sin keystore — generando uno TEMPORARIO (la APK NO actualizará sobre instalaciones previas)"
             keytool -genkeypair \
@@ -184,6 +189,8 @@ jobs:
               -dname "CN=WinTrack Temp, OU=Dev, O=RiderTrack, L=Lima, ST=Lima, C=PE"
             printf '%s\n' "KS_ALIAS=wintrack-temp" "KS_PASS=wintemp123" "KEY_PASS=wintemp123" >> "$GITHUB_ENV"
           fi
+          echo "Huella SHA256 de la firma de ESTA build:"
+          keytool -list -v -keystore release.keystore -storepass "$KS_PASS" 2>/dev/null | grep -E "SHA256|Alias name" | head -3
 
       - name: Zipalign APK
         run: |
