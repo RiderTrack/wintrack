@@ -1,4 +1,4 @@
-name: Build TrackStack APK
+name: Build WinTrack APK
 
 on:
   push:
@@ -92,15 +92,17 @@ jobs:
             echo "⚠️ android-icons/ no existe — APK con ícono default de Capacitor"
           fi
 
-      # 🏷️ Nombre visible + versión: versionCode automático por número de
-      # ejecución (siempre incremental) y versionName desde package.json.
+      # 🏷️ Nombre visible + versión: versionCode por FECHA-HORA UTC (yyyymmddhh
+      # → siempre incremental, sobrepasa cualquier versionCode viejo) y
+      # versionName desde package.json.
       - name: Configure app strings + version
         run: |
           mkdir -p android/app/src/main/res/values
-          echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">TrackStack</string><string name="title_activity_main">TrackStack</string><string name="package_name">com.trackstack.app</string><string name="custom_url_scheme">com.trackstack.app</string></resources>' > android/app/src/main/res/values/strings.xml
+          echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">WinTrack</string><string name="title_activity_main">WinTrack</string><string name="package_name">com.wintrack.app</string><string name="custom_url_scheme">com.wintrack.app</string></resources>' > android/app/src/main/res/values/strings.xml
           VERSION=$(node -p "require('./package.json').version")
-          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
-          echo "✅ versionName $VERSION / versionCode ${{ github.run_number }}"
+          VERSION_CODE=$(date -u +%y%m%d%H)
+          sed -i "s/versionCode 1$/versionCode $VERSION_CODE/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          echo "✅ versionName $VERSION / versionCode $VERSION_CODE"
 
       # ☁️ FIREBASE (Google Auth + Firestore) — todo condicional:
       # si no hay google-services.json (ni secret ni repo), la app sale
@@ -149,44 +151,76 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon
 
-      # 🔑 KEYSTORE: si existe el secret se usa (imprescindible para que el
-      # APK actualice sobre el instalado). Si no, se genera uno NUEVO cada
-      # build (solo para probar — las instalaciones no se actualizarán
-      # entre builds). Generá el definitivo con generate-keystore.yml.
-      - name: Restore or generate keystore
+      # 🔑 KEYSTORE ESTABLE — prioridad: Secrets > repo (signing/) > temporario.
+      # Secrets del repo (configurados por API): KEYSTORE_BASE64,
+      # KEYSTORE_PASSWORD, KEY_ALIAS y KEY_PASSWORD. Mientras estén, TODA
+      # build sale con la MISMA firma → el APK se instala ENCIMA del
+      # anterior sin desinstalar (Android exige misma firma para actualizar).
+      - name: Restore signing keystore (estable)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_ALIAS_IN: ${{ secrets.KEY_ALIAS }}
+          KS_PASS_IN: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_KEY_IN: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
-            echo "✅ Usando keystore guardado en Secrets"
-            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > release.keystore
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS_IN" ] && [ -n "$KS_ALIAS_IN" ]; then
+            echo "✅ Keystore ESTABLE desde Secrets (alias $KS_ALIAS_IN)"
+            echo "$KS_B64" | base64 -d > release.keystore
+            printf '%s\n' "KS_ALIAS=$KS_ALIAS_IN" "KS_PASS=$KS_PASS_IN" "KEY_PASS=${KS_KEY_IN:-$KS_PASS_IN}" >> "$GITHUB_ENV"
+          elif [ -f signing/trackstack.keystore.b64 ]; then
+            echo "⚠️ Secrets incompletos — usando keystore público de signing/ (firma DISTINTA a la de Secrets)"
+            base64 -d signing/trackstack.keystore.b64 > release.keystore
+            printf '%s\n' "KS_ALIAS=trackstack" "KS_PASS=trackstack123" "KEY_PASS=trackstack123" >> "$GITHUB_ENV"
           else
-            echo "⚠️ No hay KEYSTORE_BASE64 — generando keystore temporario"
+            echo "🆕 Sin keystore — generando uno TEMPORARIO (la APK NO actualizará sobre instalaciones previas)"
             keytool -genkeypair \
               -keystore release.keystore \
-              -alias trackstack \
+              -alias wintrack-temp \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -storepass trackstack123 \
-              -keypass trackstack123 \
-              -dname "CN=TrackStack, OU=Dev, O=Track, L=Lima, S=Lima, C=PE"
+              -storepass wintemp123 \
+              -keypass wintemp123 \
+              -dname "CN=WinTrack Temp, OU=Dev, O=RiderTrack, L=Lima, ST=Lima, C=PE"
+            printf '%s\n' "KS_ALIAS=wintrack-temp" "KS_PASS=wintemp123" "KEY_PASS=wintemp123" >> "$GITHUB_ENV"
           fi
 
       - name: Zipalign APK
         run: |
           ZIPALIGN=$(find $ANDROID_SDK_ROOT -name "zipalign" | head -1)
-          $ZIPALIGN -v -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk TrackStack-aligned.apk
+          $ZIPALIGN -v -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk WinTrack-aligned.apk
 
       - name: Sign APK
         run: |
           APKSIGNER=$(find $ANDROID_SDK_ROOT -name "apksigner" | head -1)
-          $APKSIGNER sign --ks release.keystore --ks-key-alias trackstack --ks-pass pass:trackstack123 --key-pass pass:trackstack123 --out TrackStack.apk TrackStack-aligned.apk
+          $APKSIGNER sign --ks release.keystore --ks-key-alias "$KS_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" --out WinTrack.apk WinTrack-aligned.apk
+          echo "✅ APK firmado — certificado:"
+          $APKSIGNER verify --print-certs WinTrack.apk | head -4
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: TrackStack-APK
-          path: TrackStack.apk
+          name: WinTrack-APK
+          path: WinTrack.apk
           retention-days: 30
+
+      # 🔗 LINK DIRECTO: el artifact de Actions exige login para bajarlo —
+      # así que el APK firmado también se publica como GitHub Release
+      # (descarga pública, sin autenticación). URL estable, siempre vigente:
+      #   https://github.com/RiderTrack/trackstack/releases/latest/download/WinTrack.apk
+      - name: Publish APK to GitHub Releases (link directo)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="wintrack-r${{ github.run_number }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" WinTrack.apk --clobber
+          else
+            gh release create "$TAG" WinTrack.apk \
+              --title "WinTrack APK r${{ github.run_number }}" \
+              --notes "APK firmado con la clave estable (Secrets del repo) — se instala encima de la versión anterior sin desinstalar. Si tenés una instalación vieja firmada distinto, desinstalala una sola vez antes de instalar esta." \
+              --latest
+          fi
 
       # 🌐 GitHub Pages: publica el build web en docs/ para probar
       # la app desde el navegador del celular sin instalar nada.
