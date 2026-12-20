@@ -1,82 +1,44 @@
-# 🧱 TrackStack
+# 🎵 WinTrack
 
-**El esqueleto de la familia Track** — cualquier app futura nace de acá: base modular, CI con APK firmado, temas, sesión, sync, IA y notificaciones ya resueltas. De las apps que ya andan (RiderTrack · WalletTrack · FitTrack · PlantTrack) para todas las que vienen.
+**El reproductor estilo Winamp de la familia Track** — la rama `wintrack` convierte el esqueleto TrackStack en una app completa de música: motor de audio real (Web Audio), ecualizador de 10 bandas, visualizador, biblioteca propia con descargas de internet e historias por capítulos. Nacida del esqueleto **TrackStack**: `npm run fork -- …` sigue disponible en el repo para clonar la próxima app de la familia.
 
-## 🤔 ¿Qué es?
+> Diseñada para dialogar con **musictrack**: los paquetes `.wintrack.json` entran y salen con el audio embebido — ver [`PAQUETE-MUSICTRACK.md`](PAQUETE-MUSICTRACK.md).
 
-TrackStack es un **template repository**: cada app nueva empieza como copia limpia de este repo, con el 60% del trabajo ya hecho. Nació de comparar archivo por archivo las 4 apps v2 y extraer el ADN común:
+## 🤔 ¿Qué tiene?
 
-| Heredado de | Qué trae |
-|-------------|----------|
-| 🛡️ RiderTrack v2 | Arquitectura modular, orquestador de pestañas, arranque nativo, temas, CI de APK firmado |
-| 🪙 WalletTrack v2 | Almacenamiento con prefijo, respaldo JSON versionado, sync en la nube con merge sin borrar |
-| 💪 FitTrack v2 | Patrón BYO-token de IA (Claude directo desde el cliente, sin backend) |
-| 🌿 PlantTrack v2 | Visión IA (foto → análisis), estructura limpia de 5 carpetas |
-
-## 📱 ¿Qué incluye?
-
-| Módulo | Dónde | Qué hace |
-|--------|-------|----------|
-| 🎨 Temas | `src/core/theme/` | Oscuro (default) / claro / auto, persistido, con meta theme-color |
-| 👤 Sesión | `src/core/auth/` | Google (web popup + nativo Android), modo local si no hay Firebase |
-| 💾 Almacenamiento | `src/core/storage/` | localStorage con prefijo por app + respaldo JSON exportable/importable |
-| ☁️ Sync | `src/core/sync/` | Documento `{prefijo}_sync/{uid}` en Firestore, merge sin borrar |
-| 🤖 IA | `src/core/ai/` | Claude BYO-token: chat y visión (foto → texto) |
-| 🔔 Notificaciones | `src/core/notificaciones/` | Locales, con permiso Android 13+ |
-| 📱 Nativos | `src/core/natives/` | Cámara, vibración, share, splash, status bar — todo web-safe |
-| 🎛️ UI | `src/components/` | Botón, Modal, KPI, Toast, EmptyState, Header, BottomNav |
-| 📋 Vistas ejemplo | `src/views/` | Dashboard, CRUD local (Módulo 1), chat IA (Módulo 2), Ajustes completo |
-
-## 🚀 Crear tu próxima app (5 pasos)
-
-```bash
-# 1. En GitHub: botón verde "Code" → "Use this template" → nombre del repo nuevo
-
-# 2. Clonar y bautizar (renombla TODO: appId, paquete, acento, CI…)
-npm install
-npm run fork -- "PetTrack" com.pettrack.app "#22c55e" 3310
-
-# 3. Commitear el nacimiento
-git add -A && git commit -m "🎉 nace PetTrack" && git push
-
-# 4. ONE TIME: Actions → "Generate Keystore & Secrets" → Run workflow
-#    → copiá el base64 al secret KEYSTORE_BASE64 (y guardalo en un lugar seguro!)
-
-# 5. Push a main → APK firmado en Actions → TrackStack-APK 🎉
-```
-
-Desde el celular el flujo es igual: "Use this template" desde la web de GitHub, editás con tu editor de código móvil (o pedís cambios por acá), y el APK lo arma la CI.
+| Área | Qué hace |
+|------|----------|
+| 🔊 Motor Winamp | Web Audio: `MediaElementSource → preamp → 10×BiquadFilter → StereoPanner → Analyser → destination`. Volumen, balance L/R, aleatorio y repetir (off/todo/uno) |
+| 📊 Visualizador | Canvas sobre el `AnalyserNode` (fftSize 512) — barras con picos que caen y osciloscopio; tocá el visor para cambiar de modo |
+| 🎚 Ecualizador | 10 bandas (60 Hz – 16 kHz) + preamp, 8 presets (Plano, Rock, Pop, Jazz, Clásica, Techno, Voz, Suave) — persiste en localStorage |
+| 📟 LCD | Marquesina con título/artista, tiempo transcurrido/restante, **kbps** y **kHz** como el Winamp de verdad |
+| 📃 Playlist | Editable (subir/bajar/quitar), buscar, importar/exportar **M3U** con líneas `#WINTRACK-ID:` para no perder las canciones |
+| 📚 Biblioteca | IndexedDB (`wintrack_biblioteca`, blobs locales) — duración y kbps se detectan solos al guardar |
+| ⬇️ Descargas | "Traer de internet": pegás una URL http(s) de audio, valida tipo, la baja y la guarda local |
+| 📖 Historias | Cada historia tiene capítulos con su texto y las canciones del momento — se reproduce capítulo por capítulo |
+| 📦 Puente musictrack | Exportá/importá paquetes `.wintrack.json` (base64) — así WinTrack se lleva una historia completa a otro dispositivo o a musictrack |
 
 ## 📁 Estructura
 
 ```
 src/
-├── App.tsx              # Orquestador: providers + pestañas + arranque nativo
-├── main.tsx             # Entrada
-├── types.ts             # Tipos compartidos
-├── data/app.ts          # 🧱 IDENTIDAD: nombre, appId, prefijo, acento (fork.mjs edita acá)
-├── core/                # EL NÚCLEO — no hace falta tocarlo casi nunca
-│   ├── theme/           #   TemaProvider + useTema
-│   ├── auth/            #   AuthProvider + useAuth
-│   ├── storage/         #   almacenamiento (leer/guardar/respaldo)
-│   ├── sync/            #   respaldo/restauración en Firestore
-│   ├── ai/              #   claude.ts (chat + visión)
-│   ├── notificaciones/  #   notificaciones locales
-│   └── natives/         #   cámara, vibrar, share, splash…
-├── components/
-│   ├── ui/              #   Boton, Modal, KPI, Toast, EmptyState
-│   └── layout/          #   Header, BottomNav
-├── views/               # Dashboard + Módulo 1 + Módulo 2 + Ajustes
-└── services/firebase.ts # ☁️ Claves de TU proyecto Firebase (placeholder)
+├── App.tsx                 # Orquestador: providers + pestañas (Inicio · Tocar · Historias · Biblioteca · Ajustes)
+├── core/
+│   ├── audio/
+│   │   ├── motor.ts        # 🔊 MotorAudio: grafo Web Audio, lista, transport, kbps/kHz
+│   │   ├── useMotor.ts     # 🔌 Hook useMotorEstado() — conectá cualquier vista
+│   │   ├── ecualizador.ts  # 🎚 10 bandas + presets + persistencia
+│   │   ├── biblioteca.ts   # 📚 IndexedDB: canciones como blobs
+│   │   ├── descarga.ts     # ⬇️ fetch → validar → guardar
+│   │   └── formato.ts      # ⏱ formatos de tiempo/tamaño
+│   ├── historias/
+│   │   ├── historias.ts    # 📖 CRUD de historias y capítulos
+│   │   ├── paquete.ts      # 📦 .wintrack.json (audio en base64) — puente musictrack
+│   │   └── m3u.ts          # 📃 importar/exportar M3U con #WINTRACK-ID
+│   └── …                   # theme, auth, storage, sync, IA, nativos (del esqueleto)
+├── views/                  # Dashboard, Reproductor, Playlist, Historias, Biblioteca, Ajustes
+└── components/audio/       # Visualizador (canvas) + DeslizadorV (del EQ)
 ```
-
-## 🧱 Stack técnico
-
-- **React 19 + TypeScript + Vite 6**
-- **Tailwind CSS 4** + Lucide (íconos)
-- **Capacitor 6** — la web se empaqueta como APK Android
-- **Firebase** — Auth (Google) + Firestore (sync) — *opcional: sin claves funciona 100% local*
-- **Claude API (Anthropic)** — BYO-token: cada usuario pone su clave
 
 ## 💻 Desarrollo local
 
@@ -85,58 +47,29 @@ npm install
 npm run dev      # http://localhost:3300
 npm run lint     # tsc --noEmit
 npm run build    # vite build → dist/
-npm run fork -- "Nombre" com.nombre.app "#color" puerto   # bautizar app nueva
 ```
 
-## 🔄 CI (GitHub Actions)
+## 🔄 CI
 
-Cada push a `main` dispara `build-apk.yml`:
+Push a `main` → `build-apk.yml`:
 
-1. `npm install` + `npm run build` (la web)
-2. `cap add android` (el proyecto Android no se commitea — se genera fresco)
-3. APK Release firmado con el keystore (secret `KEYSTORE_BASE64`) → artifact **TrackStack-APK**
-4. Build web publicado en `docs/` → GitHub Pages (probá la app desde el navegador)
+- APK **firmado con la clave estable** (`signing/`) → **link directo siempre vigente**: [releases/latest/download/WinTrack.apk](https://github.com/RiderTrack/trackstack/releases/latest/download/WinTrack.apk). Cada build instala encima de la APK anterior, sin desinstalar.
+- También artifact **WinTrack-APK** (descarga con login GitHub) y la web en `docs/` (GitHub Pages).
+- Secret opcional `KEYSTORE_BASE64` (si existe, tiene prioridad sobre `signing/`) y `GOOGLE_SERVICES_JSON` para Firebase.
 
-**Secrets a configurar** (Settings → Secrets and variables → Actions):
+## ⚠️ Limitaciones conocidas
 
-| Secret | Qué es | Necesario para |
-|--------|--------|----------------|
-| `KEYSTORE_BASE64` | Base64 del keystore (lo da `generate-keystore.yml`) | Que el APK actualice sobre el instalado |
-| `GOOGLE_SERVICES_JSON` | Base64 del google-services.json de Firebase | Login Google nativo + Firestore en Android |
+- **Paquete base64**: un MP3 de 4 MB se vuelve ~5,3 MB dentro del `.wintrack.json`. El troceo en chunks queda para la roadmap.
+- El ecualizador necesita Web Audio — sin él la app suena plano (sin EQ ni visor).
+- El audio de internet queda como blob local: la biblioteca no es streaming.
 
-> ⚠️ Sin `KEYSTORE_BASE64` la CI genera un keystore temporario por build (sirve para probar, pero cada APK es "de otra app"). Sin `GOOGLE_SERVICES_JSON` la app anda en modo local.
+## 🗺️ Roadmap
 
-## ☁️ Firebase (opcional pero recomendado)
-
-1. Creá/Usá tu proyecto en [console.firebase.google.com](https://console.firebase.google.com)
-2. Web app → copiá las claves a `src/services/firebase.ts`
-3. Android app con el package name de TU app (post-fork) → bajá `google-services.json` → base64 → secret `GOOGLE_SERVICES_JSON`
-4. Authentication → habilitá Google (y agregá el SHA-1 del keystore que te muestra `generate-keystore.yml`)
-5. Firestore → reglas de `({prefijo}_sync/{uid})`: solo el dueño lee/escribe
-
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /trackstack_sync/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-    }
-  }
-}
-```
-
-*(reemplazá `trackstack` por el prefijo de tu app post-fork)*
-
-## 🗺️ Hoja de ruta del template
-
-| Fase | Estado | Contenido |
-|------|--------|-----------|
-| F1 | ✅ | Base modular: App orquestador, BottomNav 4 pestañas, Header, Toasts, temas |
-| F2 | ✅ | Core: almacenamiento con prefijo, respaldo JSON, useAuth (Google + local), sync con merge |
-| F3 | ✅ | Nativos + CI: cámara, haptics, notificaciones, share, splash + workflow APK firmado + Pages |
-| F4 | ✅ | IA: claude.ts BYO-token (chat + visión) + vista Ajustes completa |
-| F5 | ✅ | fork.mjs + README (bautizar apps en un comando) |
-| F6 | 🔜 | Ideas: biometría (@capgo/capacitor-native-biometric), export Excel (exceljs), widget de escritorio, más vistas ejemplo |
+| Pendiente | Idea |
+|-----------|------|
+| Chunking del paquete | Partir el base64 en bloques para no inflar el .wintrack.json |
+| Skins | Temas de colores para el LCD/visor (clasico/ónix/retro) |
+| musictrack ↔ WinTrack | Página/acción en musictrack para recibir y exportar paquetes directamente |
 
 ## 🧱 Familia Track
 
@@ -144,7 +77,8 @@ service cloud.firestore {
 - 🪙 [WalletTrack v2](https://github.com/RiderTrack/wallettrack-v2) — finanzas personales
 - 💪 [FitTrack v2](https://github.com/RiderTrack/fittrack-v2) — entrenamiento + salud
 - 🌿 [PlantTrack v2](https://github.com/RiderTrack/planttrack-v2) — jardín con IA
+- 🧱 [TrackStack](https://github.com/RiderTrack/trackstack) — el esqueleto del que nació WinTrack
 
 ---
 
-*TrackStack — porque la próxima app debería empezar en el 60%, no en cero.*
+*WinTrack — porque el MP3 de los 2000 merecía una segunda vuelta.*

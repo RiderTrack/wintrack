@@ -5,18 +5,20 @@ import { ToastProvider } from '@/components/ui/Toast'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
 import { DashboardView } from '@/views/DashboardView'
-import { Modulo1View } from '@/views/Modulo1View'
-import { Modulo2View } from '@/views/Modulo2View'
+import { ReproductorView } from '@/views/ReproductorView'
+import { PlaylistView } from '@/views/PlaylistView'
+import { HistoriasView } from '@/views/HistoriasView'
+import { BibliotecaView } from '@/views/BibliotecaView'
 import { AjustesView } from '@/views/AjustesView'
 import { arranqueNativo } from '@/core/natives/plataforma'
 import { pedirPermisoNotificaciones } from '@/core/notificaciones/notificaciones'
 import type { PestannaId } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
-// 🧱 Orquestador — mismo patrón que tus apps v2:
+// 🎵 Orquestador WinTrack — mismo patrón del esqueleto:
 // providers → pestañas + toasts + arranque nativo.
-// Agregá vistas nuevas en src/views/ y registralas acá
-// y en components/layout/BottomNav.tsx.
+// La pestaña "playlist" no vive en la barra inferior: se abre
+// desde el reproductor o desde el inicio (irA('playlist')).
 // ═══════════════════════════════════════════════════════════
 
 export default function App() {
@@ -44,8 +46,10 @@ function Contenido() {
       <Header />
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-28 pt-5">
         {pestanna === 'inicio' && <DashboardView irA={setPestanna} />}
-        {pestanna === 'modulo1' && <Modulo1View />}
-        {pestanna === 'modulo2' && <Modulo2View irA={setPestanna} />}
+        {pestanna === 'reproductor' && <ReproductorView irA={setPestanna} />}
+        {pestanna === 'playlist' && <PlaylistView irA={setPestanna} />}
+        {pestanna === 'historias' && <HistoriasView irA={setPestanna} />}
+        {pestanna === 'biblioteca' && <BibliotecaView irA={setPestanna} />}
         {pestanna === 'ajustes' && <AjustesView />}
       </main>
       <BottomNav activa={pestanna} alCambiar={setPestanna} />

@@ -1,5 +1,21 @@
-import { useRef, useState } from 'react'
-import { Bot, Cloud, Database, Eye, EyeOff, Info, KeyRound, LogIn, LogOut, Palette, RotateCcw, Upload, User } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Bot,
+  Cloud,
+  Database,
+  Eye,
+  EyeOff,
+  HardDrive,
+  Info,
+  KeyRound,
+  LogIn,
+  LogOut,
+  Palette,
+  RotateCcw,
+  Trash2,
+  Upload,
+  User,
+} from 'lucide-react'
 import { APP } from '@/data/app'
 import { leer, guardar, descargarRespaldo, importarRespaldo, contarClaves } from '@/core/storage/almacenamiento'
 import { respaldarNube, restaurarNube } from '@/core/sync/sync'
@@ -10,13 +26,17 @@ import { useToast } from '@/components/ui/Toast'
 import { Boton } from '@/components/ui/Boton'
 import { firebaseConfigurado } from '@/services/firebase'
 import { plataformaActual, vibrar } from '@/core/natives/plataforma'
+import { listarCanciones, borrarCancion } from '@/core/audio/biblioteca'
+import { motor } from '@/core/audio/motor'
+import { leerHistorias, guardarHistorias } from '@/core/historias/historias'
+import { formatearBytes } from '@/core/audio/formato'
 import { AJUSTES_POR_DEFECTO, type Ajustes, type Tema } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
-// ⚙️ AJUSTES — el panel de control del esqueleto:
-// IA (BYO token) · tema · respaldo/import · sync nube · sesión.
-// Todo lo que un usuario necesita para configurar TU app antes
-// de usarla. Añadile tus propias secciones al final.
+// ⚙️ AJUSTES — IA (BYO token) · tema · respaldo/import · sync
+// nube · sesión · y la sección propia de WinTrack: estado de
+// la biblioteca IndexedDB y borrado destructivo con doble
+// confirmación.
 // ═══════════════════════════════════════════════════════════
 
 export function AjustesView() {
@@ -28,6 +48,18 @@ export function AjustesView() {
   const [probandoIA, setProbandoIA] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
   const inputArchivo = useRef<HTMLInputElement>(null)
+
+  const [nCanciones, setNCanciones] = useState(0)
+  const [usoBiblio, setUsoBiblio] = useState(0)
+  const [porBorrar, setPorBorrar] = useState<'biblioteca' | 'historias' | null>(null)
+  const [borrando, setBorrando] = useState(false)
+
+  useEffect(() => {
+    void listarCanciones().then((todas) => {
+      setNCanciones(todas.length)
+      setUsoBiblio(todas.reduce((s, c) => s + c.tamanoBytes, 0))
+    })
+  }, [])
 
   function actualizar(parcial: Partial<Ajustes>) {
     const nuevos = { ...ajustes, ...parcial }
@@ -49,7 +81,7 @@ export function AjustesView() {
         mensajes: [{ rol: 'usuario', texto: 'Respondé únicamente: listo' }],
         maxTokens: 16,
       })
-      mostrar('¡IA conectada! 🎉', 'ok')
+      mostrar('¡IA conectada!', 'ok')
     } catch (e) {
       mostrar(e instanceof Error ? e.message : 'Falló la conexión', 'error', 4500)
     } finally {
@@ -104,6 +136,44 @@ export function AjustesView() {
     } finally {
       setSincronizando(false)
     }
+  }
+
+  async function vaciarBiblioteca() {
+    if (porBorrar !== 'biblioteca') {
+      setPorBorrar('biblioteca')
+      window.setTimeout(() => setPorBorrar((p) => (p === 'biblioteca' ? null : p)), 3000)
+      return
+    }
+    setPorBorrar(null)
+    setBorrando(true)
+    try {
+      const todas = await listarCanciones()
+      await Promise.all(todas.map((c) => borrarCancion(c.id)))
+      motor.limpiarLista()
+      const limpias = leerHistorias().map((h) => ({
+        ...h,
+        capitulos: h.capitulos.map((c) => ({ ...c, canciones: [] })),
+      }))
+      guardarHistorias(limpias)
+      setNCanciones(0)
+      setUsoBiblio(0)
+      mostrar('Biblioteca vaciada — las historias quedaron sin canciones', 'ok', 3600)
+    } catch (e) {
+      mostrar(e instanceof Error ? e.message : 'No se pudo vaciar', 'error', 4000)
+    } finally {
+      setBorrando(false)
+    }
+  }
+
+  function borrarHistorias() {
+    if (porBorrar !== 'historias') {
+      setPorBorrar('historias')
+      window.setTimeout(() => setPorBorrar((p) => (p === 'historias' ? null : p)), 3000)
+      return
+    }
+    setPorBorrar(null)
+    guardarHistorias([])
+    mostrar('Historias borradas', 'info')
   }
 
   const Temas: Array<{ id: Tema; etiqueta: string }> = [
@@ -185,7 +255,8 @@ export function AjustesView() {
           <Database className="h-4 w-4" /> Datos locales
         </h2>
         <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
-          {contarClaves()} claves con prefijo <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{APP.prefijoClaves}_</code>
+          {contarClaves()} claves con prefijo{' '}
+          <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{APP.prefijoClaves}_</code> — historias, lista y EQ
         </p>
         <div className="grid grid-cols-2 gap-2">
           <Boton
@@ -205,6 +276,36 @@ export function AjustesView() {
         <input ref={inputArchivo} type="file" accept="application/json,.json" className="hidden" onChange={importar} />
       </section>
 
+      {/* ── Biblioteca WinTrack ────────────────────────── */}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="mb-1 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-neutral-400">
+          <HardDrive className="h-4 w-4" /> Biblioteca de música
+        </h2>
+        <p className="mb-3 text-xs text-neutral-500 dark:text-neutral-400">
+          {nCanciones} canciones · {formatearBytes(usoBiblio)} en IndexedDB (<code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">wintrack_biblioteca</code>)
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Boton
+            variante={porBorrar === 'biblioteca' ? 'peligro' : 'secundario'}
+            icono={<Trash2 className="h-4 w-4" />}
+            onClick={() => void vaciarBiblioteca()}
+            cargando={borrando}
+          >
+            {porBorrar === 'biblioteca' ? '¿Seguro?' : 'Vaciar biblioteca'}
+          </Boton>
+          <Boton
+            variante={porBorrar === 'historias' ? 'peligro' : 'secundario'}
+            icono={<Trash2 className="h-4 w-4" />}
+            onClick={borrarHistorias}
+          >
+            {porBorrar === 'historias' ? '¿Seguro?' : 'Borrar historias'}
+          </Boton>
+        </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-neutral-400">
+          Doble toque para confirmar. Vaciar la biblioteca también limpia la lista y deja los capítulos sin canciones.
+        </p>
+      </section>
+
       {/* ── Nube ───────────────────────────────────────── */}
       <section className="rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900">
         <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-neutral-400">
@@ -212,7 +313,9 @@ export function AjustesView() {
         </h2>
         {!firebaseConfigurado ? (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            Firebase sin configurar — completá las claves en <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">src/services/firebase.ts</code> para activar respaldo en la nube (la app funciona igual en modo local).
+            Firebase sin configurar — completá las claves en{' '}
+            <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">src/services/firebase.ts</code> para activar
+            respaldo en la nube (la app funciona igual en modo local).
           </p>
         ) : !sesion ? (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">Iniciá sesión para respaldar tus datos en la nube.</p>
@@ -266,8 +369,11 @@ export function AjustesView() {
           <Info className="h-4 w-4" /> Acerca de
         </h2>
         <ul className="space-y-1 text-sm text-neutral-500 dark:text-neutral-400">
-          <li>{APP.nombre} v{APP.version} · plataforma: {plataformaActual()}</li>
+          <li>
+            {APP.nombre} v{APP.version} · plataforma: {plataformaActual()}
+          </li>
           <li>{APP.descripcion}</li>
+          <li>Puente con musictrack: paquetes .wintrack.json — ver docs/PAQUETE-MUSICTRACK.md</li>
           <li>Hecho con 🧱 TrackStack — de la familia Track (RiderTrack · WalletTrack · FitTrack · PlantTrack)</li>
         </ul>
       </section>

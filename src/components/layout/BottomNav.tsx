@@ -1,11 +1,11 @@
-import { Home, Layers, Settings, Sparkles } from 'lucide-react'
+import { BookOpen, Disc3, Home, Library, Settings } from 'lucide-react'
 import type { PestannaId } from '@/types'
 import { vibrar } from '@/core/natives/plataforma'
 
 // ═══════════════════════════════════════════════════════════
-// 🧭 BARRA INFERIOR — 4 destinos (patrón WalletTrack v2).
-// Para cambiar las pestañas: editá PESTANNAS, el tipo PestannaId
-// en types.ts y el switch en App.tsx.
+// 🧭 BARRA INFERIOR — 5 destinos de WinTrack. La playlist no
+// va acá: se abre desde el reproductor o el inicio, como la
+// ventana de lista del Winamp clásico.
 // ═══════════════════════════════════════════════════════════
 
 interface Props {
@@ -15,8 +15,9 @@ interface Props {
 
 const PESTANNAS: Array<{ id: PestannaId; etiqueta: string; icono: typeof Home }> = [
   { id: 'inicio', etiqueta: 'Inicio', icono: Home },
-  { id: 'modulo1', etiqueta: 'Módulo 1', icono: Layers },
-  { id: 'modulo2', etiqueta: 'Módulo 2', icono: Sparkles },
+  { id: 'reproductor', etiqueta: 'Tocar', icono: Disc3 },
+  { id: 'historias', etiqueta: 'Historias', icono: BookOpen },
+  { id: 'biblioteca', etiqueta: 'Biblioteca', icono: Library },
   { id: 'ajustes', etiqueta: 'Ajustes', icono: Settings },
 ]
 
@@ -26,7 +27,7 @@ export function BottomNav({ activa, alCambiar }: Props) {
       className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200 bg-white/95 pb-seguro backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95"
       aria-label="Navegación principal"
     >
-      <div className="mx-auto grid max-w-2xl grid-cols-4">
+      <div className="mx-auto grid max-w-2xl grid-cols-5">
         {PESTANNAS.map(({ id, etiqueta, icono: Icono }) => {
           const activaAhora = id === activa
           return (

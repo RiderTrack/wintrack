@@ -1,6 +1,6 @@
 {
-  "appId": "com.trackstack.app",
-  "appName": "TrackStack",
+  "appId": "com.wintrack.app",
+  "appName": "WinTrack",
   "webDir": "dist",
   "server": {
     "androidScheme": "https",
@@ -15,7 +15,7 @@
     "SplashScreen": {
       "launchShowDuration": 1200,
       "launchAutoHide": true,
-      "backgroundColor": "#0a0a0a",
+      "backgroundColor": "#0c0f0c",
       "androidSplashResourceName": "splash",
       "showSpinner": false
     }

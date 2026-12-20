@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 /* ═══════════════════════════════════════════════════════════
-   🧱 TRACKSTACK — estilos base
+   🎵 WINTRACK — estilos base
    Modo oscuro por clase en <html> (la maneja TemaProvider).
    El acento es una variable para que `npm run fork` pueda
-   reescribirlo sin tocar nada más.
+   reescribirlo sin tocar nada más — verde-LCD del Winamp
+   clásico.
    ═══════════════════════════════════════════════════════════ */
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --ts-acento: #22c55e;
+  --ts-acento: #9ef01a;
 }
 
 @theme {
@@ -27,6 +28,17 @@
 @keyframes deslizar {
   from { opacity: 0; transform: translateY(24px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* Marquesina del título — el LCD del Winamp pasaba el título de largo */
+@keyframes marquesina {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquesina {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: marquesina 9s linear infinite;
 }
 
 html {

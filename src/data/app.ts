@@ -1,11 +1,12 @@
 // ═══════════════════════════════════════════════════════════
 // 🧱 IDENTIDAD DE LA APP — única fuente de verdad.
 //
-// `npm run fork -- "PetTrack" com.pettrack.app "#22c55e" 3310`
-// reescribe este archivo (y los configs) — ver scripts/fork.mjs.
+// En la rama `wintrack` el esqueleto TrackStack se convierte
+// en WinTrack (familia Track). `npm run fork -- …` sigue
+// funcionando para clonar OTRO esqueleto desde main.
 //
 // prefijoClaves: TODAS las claves de localStorage llevan este
-// prefijo (`${prefijo}_ajustes`, `${prefijo}_notas`…). Así el
+// prefijo (`wintrack_ajustes`, `wintrack_lista`…). Así el
 // respaldo, la sync en la nube y la migración entre versiones
 // quedan aisladas por app (patrón wallettrack_* de WalletTrack).
 // ═══════════════════════════════════════════════════════════
@@ -20,10 +21,11 @@ export interface IdentidadApp {
 }
 
 export const APP: IdentidadApp = {
-  nombre: 'TrackStack',
-  id: 'com.trackstack.app',
+  nombre: 'WinTrack',
+  id: 'com.wintrack.app',
   version: '1.0.0',
-  prefijoClaves: 'trackstack',
-  acento: '#22c55e',
-  descripcion: 'Esqueleto modular para apps de la familia Track — React 19 + Vite 6 + Tailwind 4 + Capacitor 6.',
+  prefijoClaves: 'wintrack',
+  acento: '#9ef01a',
+  descripcion:
+    'Reproductor estilo Winamp con historias por capítulos — biblioteca IndexedDB, descargas de internet, ecualizador de 10 bandas, visualizador y puente con musictrack.',
 }
