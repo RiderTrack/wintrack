@@ -76,6 +76,27 @@ jobs:
       - name: Sync Capacitor plugins
         run: npx cap sync android
 
+      # 🔧 r16 — PARCHES AL PLUGIN media-session (@jofr 4.0.0 tiene
+      # dos bugs de Android 14 abiertos: ForegroundServiceDidNotStartInTime
+      # (#24) y NPEs de artwork/update (#14/#19)). Sobreescribimos los
+      # .java del plugin DESPUÉS del cap sync (que los copia a android/) y
+      # forzamos androidx.media 1.7.1 (compatibilidad API 34) por resolución
+      # de dependencias del proyecto principal.
+      - name: Patch media-session plugin (fixes Android 14)
+        run: |
+          SRC="node_modules/@jofr/capacitor-media-session/android/src/main/java/io/github/jofr/capacitor/mediasessionplugin"
+          cp patches-plugin/MediaSessionPlugin.java "$SRC/MediaSessionPlugin.java"
+          cp patches-plugin/MediaSessionService.java "$SRC/MediaSessionService.java"
+          echo "✅ plugin parcheteado (startForeground inmediato + null-safety)"
+          # androidx.media 1.7.1 gana por resolución de deps del :app
+          grep -q "androidx.media:media:1.7.1" android/app/build.gradle || \
+          sed -i '/dependencies {/a\    implementation "androidx.media:media:1.7.1"' android/app/build.gradle
+          echo "✅ androidx.media 1.7.1 forzada"
+          # el icono de la notificación: usar el del sistema en vez del
+          # drawable del plugin (evita recursos faltantes)
+          sed -i 's|R.drawable.ic_baseline_volume_up_24|android.R.drawable.ic_media_play|g; s|R.drawable.ic_baseline_play_arrow_24|android.R.drawable.ic_media_play|g; s|R.drawable.ic_baseline_pause_24|android.R.drawable.ic_media_pause|g; s|R.drawable.ic_baseline_replay_30_24|android.R.drawable.ic_media_rew|g; s|R.drawable.ic_baseline_forward_30_24|android.R.drawable.ic_media_ff|g; s|R.drawable.ic_baseline_skip_previous_24|android.R.drawable.ic_media_previous|g; s|R.drawable.ic_baseline_skip_next_24|android.R.drawable.ic_media_next|g; s|R.drawable.ic_baseline_stop_24|android.R.drawable.ic_delete|g' "$SRC/MediaSessionService.java" || true
+          echo "✅ iconos de notificación → recursos del sistema (a prueba de merger)"
+
       # 🎨 ÍCONOS OPCIONALES: si existe android-icons/ se copia ENCIMA del
       # res/ generado (patrón PlantTrack). Si no, sale el ícono default de
       # Capacitor — creá la carpeta cuando tengas tus PNGs.
