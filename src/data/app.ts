@@ -1,9 +1,8 @@
 // ═══════════════════════════════════════════════════════════
 // 🧱 IDENTIDAD DE LA APP — única fuente de verdad.
 //
-// En la rama `wintrack` el esqueleto TrackStack se convierte
-// en WinTrack (familia Track). `npm run fork -- …` sigue
-// funcionando para clonar OTRO esqueleto desde main.
+// Nacida del esqueleto TrackStack (familia Track) — desde
+// dic 2026 vive en su propio repo: RiderTrack/wintrack.
 //
 // prefijoClaves: TODAS las claves de localStorage llevan este
 // prefijo (`wintrack_ajustes`, `wintrack_lista`…). Así el

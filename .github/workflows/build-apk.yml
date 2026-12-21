@@ -214,18 +214,18 @@ jobs:
       # 🔗 LINK DIRECTO: el artifact de Actions exige login para bajarlo —
       # así que el APK firmado también se publica como GitHub Release
       # (descarga pública, sin autenticación). URL estable, siempre vigente:
-      #   https://github.com/RiderTrack/trackstack/releases/latest/download/WinTrack.apk
+          #   https://github.com/RiderTrack/wintrack/releases/latest/download/WinTrack.apk
       - name: Publish APK to GitHub Releases (link directo)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="wintrack-r${{ github.run_number }}"
+          TAG="wintrack-r$((8 + ${{ github.run_number }}))"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" WinTrack.apk --clobber
           else
             gh release create "$TAG" WinTrack.apk \
-              --title "WinTrack APK r${{ github.run_number }}" \
-              --notes "APK firmado con la clave estable (Secrets del repo) — se instala encima de la versión anterior sin desinstalar. Si tenés una instalación vieja firmada distinto, desinstalala una sola vez antes de instalar esta." \
+              --title "WinTrack APK r$((8 + ${{ github.run_number }}))" \
+              --notes "APK firmado con la clave estable (`signing/`) — se instala encima de la versión anterior sin desinstalar. Si tenés una instalación vieja firmada distinto, desinstalala una sola vez antes de instalar esta." \
               --latest
           fi
 
