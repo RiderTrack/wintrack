@@ -11,7 +11,6 @@ import { HistoriasView } from '@/views/HistoriasView'
 import { BibliotecaView } from '@/views/BibliotecaView'
 import { AjustesView } from '@/views/AjustesView'
 import { arranqueNativo } from '@/core/natives/plataforma'
-import { pedirPermisoNotificaciones } from '@/core/notificaciones/notificaciones'
 import type { PestannaId } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
@@ -37,9 +36,12 @@ function Contenido() {
   const [pestanna, setPestanna] = useState<PestannaId>('inicio')
 
   useEffect(() => {
-    // arranque a prueba de fallos: nada de acá puede tumbar la app
+    // arranque a prueba de fallos: nada de acá puede tumbar la app.
+    // OJO: acá NUNCA se piden permisos en el arranque (ni notificaciones
+    // ni nada) — pedir un permiso al abrir crasheaba la app en Android
+    // al concederlo (r10 y anteriores). Las apps de la familia que
+    // funcionan (ridertrack-v2, musictrack) no piden permisos al abrir.
     arranqueNativo().catch((e) => console.warn('[arranque] nativo:', e))
-    pedirPermisoNotificaciones().catch((e) => console.warn('[arranque] permisos:', e))
   }, [])
 
   return (

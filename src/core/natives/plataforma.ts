@@ -5,6 +5,7 @@ import { Camera, CameraResultType, CameraSource } from '@capacitor/camera'
 import { SplashScreen } from '@capacitor/splash-screen'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth'
+import { firebaseConfigurado } from '@/services/firebase'
 
 // ═══════════════════════════════════════════════════════════
 // 📱 CAPA NATIVA — Capacitor con guardas web: todo lo de acá
@@ -56,7 +57,19 @@ export async function tomarFoto(calidad = 80): Promise<string | null> {
   }
 }
 
-/** Arranque nativo: splash, status bar e init del login Google. Web-safe. */
+/** Inicializa el plugin de Google (solo si Firebase está configurado). */
+export async function inicializarGoogleAuth(): Promise<boolean> {
+  if (!esNativo() || !firebaseConfigurado) return false
+  try {
+    await GoogleAuth.initialize()
+    return true
+  } catch (e) {
+    console.warn('[arranque] GoogleAuth.initialize falló:', e)
+    return false
+  }
+}
+
+/** Arranque nativo: splash y status bar. Nada de permisos acá. Web-safe. */
 export async function arranqueNativo(): Promise<void> {
   try {
     await SplashScreen.hide()
@@ -67,12 +80,5 @@ export async function arranqueNativo(): Promise<void> {
     await StatusBar.setStyle({ style: Style.Dark })
   } catch {
     /* web */
-  }
-  try {
-    if (esNativo()) await GoogleAuth.initialize()
-  } catch (e) {
-    // sin google-services configurado el plugin lanza; es esperable en
-    // modo local — no debe tumbar el arranque de la app.
-    console.warn('[arranque] GoogleAuth.initialize falló (modo local):', e)
   }
 }

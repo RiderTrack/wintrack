@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, type User } from 'firebase/auth'
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth'
-import { esNativo } from '@/core/natives/plataforma'
+import { esNativo, inicializarGoogleAuth } from '@/core/natives/plataforma'
 import { firebaseConfigurado, obtenerAuth } from '@/services/firebase'
 import type { Sesion } from '@/types'
 
@@ -52,6 +52,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error('Firebase sin configurar — completá src/services/firebase.ts')
     }
     if (esNativo()) {
+      // el plugin se inicializa AQUI (lazy), no en el arranque: sin esto
+      // el initialize() al abrir la app era una promesa rechazada suelta
+      await inicializarGoogleAuth()
       const resultado = await GoogleAuth.signIn()
       const credencial = GoogleAuthProvider.credential(resultado.authentication?.idToken)
       await signInWithCredential(obtenerAuth(), credencial)
