@@ -5,9 +5,11 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.PixelFormat;
@@ -23,6 +25,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.provider.Settings;
 
@@ -92,6 +95,23 @@ public class MediaSessionService extends Service {
     private int burbujaX = -1;
     private int burbujaY = -1;
     private boolean burbujaDeseada = false;
+
+    // 🎛️ r20 — MINI REPRODUCTOR: al tocar la burbujita se despliega
+    // una pastilla con ◀◀ ▶/❚❚ ▶▶ y título/artista con marquesina.
+    // Los botones usan los MISMOS handlers JS que la notificación
+    // (plugin.actionCallback). La bolita ahora dibuja barras de EQ
+    // animadas mientras suena (VistaBurbuja) y ♪ quieta en pausa.
+    private View panel = null;
+    private TextView panelTitulo = null;
+    private TextView panelArtista = null;
+    private TextView panelBotonPlay = null;
+    private final android.os.Handler hiloPrincipal = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable cerrarPanelAuto = new Runnable() {
+        @Override public void run() { ocultarPanel(); }
+    };
+    private final Runnable abrirPorLargo = new Runnable() {
+        @Override public void run() { abrirApp(); }
+    };
 
     private MediaSessionPlugin plugin;
     private MediaSessionCallback callback;
@@ -233,12 +253,14 @@ public class MediaSessionService extends Service {
     }
 
     // ═════════════════════════════════════════════════════════
-    // 🫧 r19 — BURBUJA FLOTANTE SOBRE OTRAS APPS (port del
-    // mecanismo de PowerTrack v1.0.8, probado en su teléfono):
-    // bolita ♪ verde Winamp con TYPE_APPLICATION_OVERLAY, se
-    // arrastra con el dedo, tap corto → abre WinTrack. Solo con
-    // el permiso «Mostrar sobre otras apps» concedido; sin él,
-    // todo sigue funcionando igual (solo no hay bolita).
+    // 🫧 r19 + 🎛️ r20 — BURBUJA FLOTANTE SOBRE OTRAS APPS (port
+    // del mecanismo de PowerTrack v1.0.8): bolita verde Winamp
+    // con TYPE_APPLICATION_OVERLAY que se arrastra con el dedo.
+    // r20: mientras suena muestra BARRAS DE EQ animadas (en pausa
+    // una ♪ quieta); tap corto despliega el PANEL del mini
+    // reproductor (◀◀ ▶/❚❚ ▶▶ + título); sostener abre WinTrack.
+    // Solo con el permiso «Mostrar sobre otras apps» concedido;
+    // sin él, todo sigue funcionando igual (solo no hay bolita).
     // ═════════════════════════════════════════════════════════
 
     /** ¿Tiene el permiso «Mostrar sobre otras apps»? */
@@ -262,17 +284,7 @@ public class MediaSessionService extends Service {
             final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             final float dens = dm.density;
             final int lado = Math.round(46f * dens);
-            final TextView tv = new TextView(this);
-            tv.setText("♪");
-            tv.setTextColor(0xFF06120A);
-            tv.setTextSize(20);
-            tv.setTypeface(Typeface.DEFAULT_BOLD);
-            tv.setGravity(Gravity.CENTER);
-            GradientDrawable fondo = new GradientDrawable();
-            fondo.setShape(GradientDrawable.OVAL);
-            fondo.setColor(0xFF9EF01A); // verde Winamp de WinTrack
-            fondo.setStroke(Math.round(2f * dens), 0x9906120A);
-            tv.setBackground(fondo);
+            final VistaBurbuja vb = new VistaBurbuja(this);
             final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 lado, lado,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -286,7 +298,7 @@ public class MediaSessionService extends Service {
             }
             lp.x = burbujaX;
             lp.y = burbujaY;
-            tv.setOnTouchListener(new View.OnTouchListener() {
+            vb.setOnTouchListener(new View.OnTouchListener() {
                 private float x0 = 0f, y0 = 0f;
                 private int px0 = 0, py0 = 0;
                 private boolean movido = false;
@@ -301,27 +313,38 @@ public class MediaSessionService extends Service {
                             py0 = lp.y;
                             movido = false;
                             t0 = SystemClock.uptimeMillis();
+                            // 🎛️ r20: sostener >650ms = abrir WinTrack
+                            // (el tap corto ahora despliega el panel)
+                            hiloPrincipal.postDelayed(abrirPorLargo, 650L);
                             return true;
                         case MotionEvent.ACTION_MOVE:
                             float dx = ev.getRawX() - x0;
                             float dy = ev.getRawY() - y0;
                             if (Math.abs(dx) > 8f || Math.abs(dy) > 8f) movido = true;
+                            if (movido) hiloPrincipal.removeCallbacks(abrirPorLargo);
                             lp.x = px0 + (int) dx;
                             lp.y = py0 + (int) dy;
-                            try { wm.updateViewLayout(tv, lp); } catch (Throwable ignored) { }
+                            try { wm.updateViewLayout(vb, lp); } catch (Throwable ignored) { }
+                            if (panel != null) seguirPanel();
                             return true;
                         case MotionEvent.ACTION_UP:
                             burbujaX = lp.x;
                             burbujaY = lp.y;
-                            if (!movido && (SystemClock.uptimeMillis() - t0) < 500L) abrirApp();
+                            hiloPrincipal.removeCallbacks(abrirPorLargo);
+                            // 🎛️ r20: tap corto → panel del mini reproductor;
+                            // sostener 650ms → abrir WinTrack (como r19)
+                            if (!movido && (SystemClock.uptimeMillis() - t0) < 650L) alternarPanel();
+                            return true;
+                        case MotionEvent.ACTION_CANCEL:
+                            hiloPrincipal.removeCallbacks(abrirPorLargo);
                             return true;
                         default:
                             return false;
                     }
                 }
             });
-            wm.addView(tv, lp);
-            burbuja = tv;
+            wm.addView(vb, lp);
+            burbuja = vb;
         } catch (Throwable t) {
             // sin permiso o WindowManager caprichoso: la música
             // suena igual, solo no hay burbujita — nunca tumbar la app
@@ -333,6 +356,7 @@ public class MediaSessionService extends Service {
     /** Esconde la burbujita. */
     private void ocultarBurbuja() {
         if (burbuja == null) return;
+        ocultarPanel();
         try {
             WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
             if (wm != null) wm.removeView(burbuja);
@@ -340,7 +364,255 @@ public class MediaSessionService extends Service {
         burbuja = null;
     }
 
-    /** Tap corto en la burbujita → abre WinTrack. */
+    // ═══════════════════════════ r20: PANEL DEL MINI REPRODUCTOR ═══
+    // Pastilla desplegable al tocar la burbujita: título/artista con
+    // marquesina, botones ◀◀ ▶/❚❚ ▶▶ y ✕. Los botones llaman a los
+    // MISMOS handlers JS de la notificación (plugin.actionCallback),
+    // así que play/pausa/siguiente/anterior funcionan igual de bien.
+    // ═══════════════════════════════════════════════════════════
+
+    /** Tap en la burbujita: muestra u oculta el panel. */
+    private void alternarPanel() {
+        if (panel != null) ocultarPanel();
+        else mostrarPanel();
+    }
+
+    /** Refresca icono del botón central según estado (▶/❚❚). */
+    private void refrescarBotonPlay() {
+        if (panelBotonPlay == null) return;
+        final boolean suena = playbackState == PlaybackStateCompat.STATE_PLAYING;
+        panelBotonPlay.setText(suena ? "❚❚" : "▶");
+        panelBotonPlay.setContentDescription(suena ? "Pausar" : "Reproducir");
+    }
+
+    /** Despliega el panel anclado a la bolita. */
+    private void mostrarPanel() {
+        if (burbuja == null || panel != null) return;
+        if (Build.VERSION.SDK_INT < 26) return;
+        if (!permisoEncima()) return;
+        try {
+            final WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm == null) return;
+            final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            final float dens = dm.density;
+
+            // — fila de texto —
+            panelTitulo = new TextView(this);
+            panelTitulo.setText(title.isEmpty() ? "WinTrack" : title);
+            panelTitulo.setTextColor(0xFF9EF01A);
+            panelTitulo.setTypeface(Typeface.DEFAULT_BOLD);
+            panelTitulo.setTextSize(13);
+            panelTitulo.setSingleLine(true);
+            panelTitulo.setMarqueeRepeatLimit(-1);
+            panelTitulo.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
+            panelTitulo.setSelected(true); // arranca la marquesina
+            panelArtista = new TextView(this);
+            panelArtista.setText(artist.isEmpty() ? "mini reproductor" : artist);
+            panelArtista.setTextColor(0xCC9EF01A);
+            panelArtista.setTextSize(11);
+            panelArtista.setSingleLine(true);
+
+            LinearLayout filaTexto = new LinearLayout(this);
+            filaTexto.setOrientation(LinearLayout.VERTICAL);
+            filaTexto.addView(panelTitulo, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            filaTexto.addView(panelArtista, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+            // — botones —
+            LinearLayout filaBotones = new LinearLayout(this);
+            filaBotones.setOrientation(LinearLayout.HORIZONTAL);
+            filaBotones.setGravity(Gravity.CENTER);
+
+            TextView bPrev = botonPanel("◀◀", "Anterior", new Runnable() { @Override public void run() { accionBurbuja("previoustrack"); } });
+            panelBotonPlay = botonPanel("▶", "Reproducir", new Runnable() { @Override public void run() { accionBurbuja(playbackState == PlaybackStateCompat.STATE_PLAYING ? "pause" : "play"); } });
+            TextView bNext = botonPanel("▶▶", "Siguiente", new Runnable() { @Override public void run() { accionBurbuja("nexttrack"); } });
+            refrescarBotonPlay();
+
+            filaBotones.addView(bPrev);
+            filaBotones.addView(panelBotonPlay);
+            filaBotones.addView(bNext);
+
+            // ✕ para cerrar el panel sin tocar afuera
+            TextView bCerrar = new TextView(this);
+            bCerrar.setText("✕");
+            bCerrar.setTextColor(0x999EF01A);
+            bCerrar.setTextSize(14);
+            bCerrar.setGravity(Gravity.CENTER);
+            bCerrar.setContentDescription("Cerrar");
+            bCerrar.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent ev) {
+                    if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                        v.performClick();
+                        ocultarPanel();
+                    }
+                    return true; // ídem botones: consumir el DOWN
+                }
+            });
+
+            LinearLayout raiz = new LinearLayout(this);
+            raiz.setOrientation(LinearLayout.HORIZONTAL);
+            raiz.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable fondoPanel = new GradientDrawable();
+            fondoPanel.setCornerRadius(Math.round(18f * dens));
+            fondoPanel.setColor(0xF20A0F08);
+            fondoPanel.setStroke(Math.round(1.5f * dens), 0x669EF01A);
+            raiz.setBackground(fondoPanel);
+            int pad = Math.round(12f * dens);
+            raiz.setPadding(pad, pad, pad, pad);
+            LinearLayout.LayoutParams lpTexto = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lpTexto.setMarginStart(Math.round(6f * dens));
+            raiz.addView(filaTexto, lpTexto);
+            raiz.addView(filaBotones);
+            raiz.addView(bCerrar);
+
+            WindowManager.LayoutParams lpPanel = new WindowManager.LayoutParams(
+                Math.round(250f * dens), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.TRANSLUCENT);
+            lpPanel.gravity = Gravity.TOP | Gravity.START;
+            lpPanel.x = burbujaX + Math.round(70f * dens);
+            lpPanel.y = burbujaY + Math.round(4f * dens);
+            // clamp horizontal: que el panel nunca se salga de la pantalla
+            try {
+                int anchoEst = Math.round(250f * dens);
+                if (lpPanel.x + anchoEst > dm.widthPixels) {
+                    lpPanel.x = Math.max(0, burbujaX - anchoEst - Math.round(70f * dens));
+                }
+                if (lpPanel.y + Math.round(140f * dens) > dm.heightPixels) {
+                    lpPanel.y = Math.max(0, dm.heightPixels - Math.round(150f * dens));
+                }
+            } catch (Throwable ignored) { }
+            raiz.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent ev) {
+                    if (ev.getActionMasked() == MotionEvent.ACTION_OUTSIDE) ocultarPanel();
+                    return false; // deja pasar los taps a los botones
+                }
+                 });
+
+            wm.addView(raiz, lpPanel);
+            panel = raiz;
+            // auto-cierre a los 6s sin interacción (no molesta)
+            hiloPrincipal.postDelayed(cerrarPanelAuto, 6000L);
+        } catch (Throwable t) {
+            panel = null;
+            Log.w(TAG, "mostrarPanel (ignorado): " + t);
+        }
+    }
+
+    /** Cierra el panel y limpia. */
+    private void ocultarPanel() {
+        if (panel == null) return;
+        hiloPrincipal.removeCallbacks(cerrarPanelAuto);
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm != null) wm.removeView(panel);
+        } catch (Throwable ignored) { }
+        panel = null;
+        panelTitulo = null;
+        panelArtista = null;
+        panelBotonPlay = null;
+    }
+
+    /** Al arrastrar la bolita: el panel la sigue. */
+    private void seguirPanel() {
+        if (panel == null) return;
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm == null) return;
+            WindowManager.LayoutParams lpP = (WindowManager.LayoutParams) panel.getLayoutParams();
+            final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            final float dens = dm.density;
+            lpP.x = burbujaX + Math.round(70f * dens);
+            lpP.y = burbujaY + Math.round(4f * dens);
+            int anchoEst = Math.round(250f * dens);
+            if (lpP.x + anchoEst > dm.widthPixels) {
+                lpP.x = Math.max(0, burbujaX - anchoEst - Math.round(70f * dens));
+            }
+            if (lpP.y + Math.round(140f * dens) > dm.heightPixels) {
+                lpP.y = Math.max(0, dm.heightPixels - Math.round(150f * dens));
+            }
+            wm.updateViewLayout(panel, lpP);
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * Botón del panel → mismo camino que la notificación: resuelve el
+     * handler JS con plugin.actionCallback. Si no hay handler (p.ej.
+     * WebView muerta), cae al MediaSession directo como plan B.
+     */
+    private void accionBurbuja(final String accion) {
+        final MediaSessionPlugin p = plugin;
+        if (p != null) {
+            hiloPrincipal.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (p.hasActionHandler(accion)) p.actionCallback(accion);
+                        else if (mediaSession != null && mediaSession.getController() != null) {
+                            // plan B: MediaSession directo
+                            if ("play".equals(accion)) mediaSession.getController().getTransportControls().play();
+                            else if ("pause".equals(accion)) mediaSession.getController().getTransportControls().pause();
+                            else if ("nexttrack".equals(accion)) mediaSession.getController().getTransportControls().skipToNext();
+                            else if ("previoustrack".equals(accion)) mediaSession.getController().getTransportControls().skipToPrevious();
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+            return;
+        }
+        // sin plugin (servicio suelto): MediaSession directo
+        try {
+            if (mediaSession != null && mediaSession.getController() != null) {
+                if ("play".equals(accion)) mediaSession.getController().getTransportControls().play();
+                else if ("pause".equals(accion)) mediaSession.getController().getTransportControls().pause();
+                else if ("nexttrack".equals(accion)) mediaSession.getController().getTransportControls().skipToNext();
+                else if ("previoustrack".equals(accion)) mediaSession.getController().getTransportControls().skipToPrevious();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Arma un botón del panel con estilo Winamp. */
+    private TextView botonPanel(String simbolo, String desc, final Runnable alTocar) {
+        final TextView b = new TextView(this);
+        b.setText(simbolo);
+        b.setTextColor(0xFF9EF01A);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextSize(18);
+        b.setGravity(Gravity.CENTER);
+        b.setContentDescription(desc);
+        GradientDrawable fondoB = new GradientDrawable();
+        fondoB.setShape(GradientDrawable.OVAL);
+        fondoB.setColor(0x339EF01A);
+        fondoB.setStroke(Math.round(1.5f * dens()), 0x809EF01A);
+        b.setBackground(fondoB);
+        b.setPadding(Math.round(10f * dens()), Math.round(6f * dens()), Math.round(10f * dens()), Math.round(6f * dens()));
+        b.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                // consumir TODO: sin consumir el DOWN, este botón
+                // jamás recibiría el UP (se lo queda el panel)
+                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
+                    v.performClick();
+                    alTocar.run();
+                    // mantener el panel vivo 6s más tras cada uso
+                    hiloPrincipal.removeCallbacks(cerrarPanelAuto);
+                    hiloPrincipal.postDelayed(cerrarPanelAuto, 6000L);
+                }
+                return true;
+            }
+        });
+        return b;
+    }
+
+    private float dens() {
+        try { return getResources().getDisplayMetrics().density; }
+        catch (Throwable t) { return 2.5f; }
+    }
+
+    /** Sostener la burbujita → abre WinTrack (r20; el tap corto es del panel). */
     private void abrirApp() {
         try {
             Intent abrir = getPackageManager().getLaunchIntentForPackage(getPackageName());
@@ -349,6 +621,92 @@ public class MediaSessionService extends Service {
                 startActivity(abrir);
             }
         } catch (Throwable ignored) { }
+    }
+
+    // ═════════════════════════════════════════════════════════
+    // 🎛️ r20 — VISTA DE LA BURBUJITA: círculo verde Winamp con
+    // ♪ quieta en pausa y 4 barras de ecualizador REBOTANDO al
+    // ritmo mientras suena (animación dibujada a mano, igual de
+    // liviana que la marquesina del panel).
+    // ═════════════════════════════════════════════════════════
+    private final class VistaBurbuja extends View {
+        private final android.graphics.Paint pBorde = new android.graphics.Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint pBarras = new android.graphics.Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int[] fases = {0, 3, 1, 4};
+
+        VistaBurbuja(Context c) { super(c); }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas lienzo) {
+            final int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            final float r = Math.min(w, h) / 2f;
+            pBorde.setStyle(Paint.Style.FILL);
+            pBorde.setColor(0xFF9EF01A);
+            lienzo.drawCircle(w / 2f, h / 2f, r - Math.max(2f, r * 0.06f), pBorde);
+            pBorde.setStyle(Paint.Style.STROKE);
+            pBorde.setStrokeWidth(Math.max(2f, r * 0.07f));
+            pBorde.setColor(0x9906120A);
+            lienzo.drawCircle(w / 2f, h / 2f, r - Math.max(2f, r * 0.06f), pBorde);
+            pBarras.setColor(0xFF06120A);
+            final boolean suena = playbackState == PlaybackStateCompat.STATE_PLAYING;
+            if (!suena) {
+                // pausa: ♪ quieta centrada
+                pBarras.setStyle(Paint.Style.FILL);
+                pBarras.setTextSize(w * 0.42f);
+                pBarras.setTypeface(Typeface.DEFAULT_BOLD);
+                pBarras.setTextAlign(android.graphics.Paint.Align.CENTER);
+                lienzo.drawText("♪", w / 2f, h / 2f + w * 0.16f, pBarras);
+                return;
+            }
+            // suena: 4 barras rebotando (onda seno por fase)
+            final float momento = (getDrawingTime() % 1000L) / 1000f;
+            for (int i = 0; i < 4; i++) {
+                final float fase = fases[i] / 5f;
+                altos[i] = 0.30f + 0.28f * (0.5f + 0.5f * (float) Math.sin((momento + fase) * 2f * (float) Math.PI));
+            }
+            pBarras.setStyle(Paint.Style.FILL);
+            final float sep = w * 0.055f;
+            final float anchoB = (w * 0.62f - sep * 3f) / 4f;
+            final float yCentro = h / 2f;
+            for (int i = 0; i < 4; i++) {
+                final float x0b = (float) (w * 0.19 + i * (anchoB + sep));
+                final float alto = Math.max(anchoB * 0.6f, w * 0.62f * (0.30f + 0.28f * (0.5f + 0.5f * (float) Math.sin((momento + fases[i] / 5f) * 2f * (float) Math.PI))));
+                lienzo.drawRect(x0b, yCentro - alto / 2f, x0b + anchoB, yCentro + alto / 2f, pBarras);
+            }
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            removeCallbacks(animar);
+            postOnAnimation(animar);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            removeCallbacks(animar);
+        }
+
+        private final Runnable animar = new Runnable() {
+            @Override public void run() {
+                // solo gira mientras SUENA — en pausa el onDraw sale
+                // temprano con la ♪ quieta y no gasta batería
+                if (playbackState == PlaybackStateCompat.STATE_PLAYING) {
+                    postOnAnimation(this);
+                    invalidate();
+                } else {
+                    invalidate(); // un último repaso por si recién pausó
+                }
+            }
+        };
+
+        /** Despierta la animación (p.ej. tras pausar y volver a dar play). */
+        void reanudar() {
+            removeCallbacks(animar);
+            postOnAnimation(animar);
+        }
     }
 
     @Override
@@ -369,15 +727,18 @@ public class MediaSessionService extends Service {
             this.playbackState = playbackState;
             playbackStateUpdate = true;
             possibleActionsUpdate = true;
-            // 🫧 r19: mientras SUENA, la burbujita flota sobre las
+            // 🎛️ r20: mientras SUENA, la burbujita flota sobre las
             // demás apps; al pausar/detener se esconde.
             if (playbackState == PlaybackStateCompat.STATE_PLAYING) {
                 this.burbujaDeseada = true;
                 mostrarBurbuja();
+                // despertar las barras si venían de pausa
+                if (burbuja instanceof VistaBurbuja) ((VistaBurbuja) burbuja).reanudar();
             } else {
                 this.burbujaDeseada = false;
                 ocultarBurbuja();
             }
+            refrescarBotonPlay();
         }
     }
 
@@ -386,6 +747,7 @@ public class MediaSessionService extends Service {
             this.title = title;
             mediaMetadataUpdate = true;
             notificationUpdate = true;
+            if (panelTitulo != null) panelTitulo.setText(title.isEmpty() ? "WinTrack" : title);
         }
     }
 
@@ -394,6 +756,7 @@ public class MediaSessionService extends Service {
             this.artist = artist;
             mediaMetadataUpdate = true;
             notificationUpdate = true;
+            if (panelArtista != null) panelArtista.setText(artist.isEmpty() ? "mini reproductor" : artist);
         }
     }
 
