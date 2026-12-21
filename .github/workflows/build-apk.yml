@@ -100,10 +100,12 @@ jobs:
           mkdir -p android/app/src/main/res/values
           echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="app_name">WinTrack</string><string name="title_activity_main">WinTrack</string><string name="package_name">com.wintrack.app</string><string name="custom_url_scheme">com.wintrack.app</string></resources>' > android/app/src/main/res/values/strings.xml
           VERSION=$(node -p "require('./package.json').version")
-          # versionCode con MINUTOS (yyyymmddhhmm): dos builds de la misma
-          # hora ya no colisionan (r10 y r11 salieron ambos 26122113 y en
-          # algunos telefonos "no instalaba" encima de la anterior)
-          VERSION_CODE=$(date -u +%y%m%d%H%M)
+          # versionCode = MINUTOS desde epoch: monotónico, sin colisiones
+          # entre builds de la misma hora (r10/r11 salieron ambos 26122113
+          # y algunos teléfonos no actualizan con versionCode igual) y
+          # CABE en el entero de 32 bits de Android (máx 2147483647;
+          # ahora mismo son ~30 millones, sube 1 por minuto).
+          VERSION_CODE=$(( $(date -u +%s) / 60 ))
           sed -i "s/versionCode 1$/versionCode $VERSION_CODE/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
           echo "✅ versionName $VERSION / versionCode $VERSION_CODE"
 
