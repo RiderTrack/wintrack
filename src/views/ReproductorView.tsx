@@ -20,6 +20,7 @@ import { DeslizadorV } from '@/components/audio/DeslizadorV'
 import { Visualizador } from '@/components/audio/Visualizador'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Boton } from '@/components/ui/Boton'
+import { PermisoBurbuja } from '@/components/reproductor/PermisoBurbuja'
 import { useToast } from '@/components/ui/Toast'
 import { vibrar } from '@/core/natives/plataforma'
 import type { PestannaId } from '@/types'
@@ -62,6 +63,10 @@ export function ReproductorView({ irA }: { irA: (p: PestannaId) => void }) {
 
   return (
     <div className="space-y-4">
+      {/* 🫧 permiso de la burbujita ♪ (r19) — cartel amarillo solo
+          mientras suena y falte «Mostrar sobre otras apps» */}
+      <PermisoBurbuja />
+
       {/* Visualizador */}
       <Visualizador alto={148} />
 

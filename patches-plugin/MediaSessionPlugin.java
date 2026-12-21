@@ -271,4 +271,34 @@ public class MediaSessionPlugin extends Plugin {
             Log.d(TAG, "No handler for action " + action);
         }
     }
+
+    // ═════════════════════════════════════════════════════════
+    // 🫧 r19 — BURBUJA FLOTANTE: dos métodos para el JS —
+    // chequear/conseguir el permiso «Mostrar sobre otras apps».
+    // La burbujita en sí la dibuja el servicio (PowerTrack style).
+    // ═════════════════════════════════════════════════════════
+
+    @PluginMethod
+    public void permisoEncima(PluginCall call) {
+        JSObject res = new JSObject();
+        try {
+            res.put("concedido", android.provider.Settings.canDrawOverlays(getContext().getApplicationContext()));
+        } catch (Throwable t) {
+            res.put("concedido", false);
+        }
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void abrirAjustesEncima(PluginCall call) {
+        try {
+            Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + getContext().getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve(new JSObject());
+        } catch (Exception e) {
+            call.reject("No se pudo abrir el ajuste: " + e.getMessage());
+        }
+    }
 }

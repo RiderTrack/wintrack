@@ -8,13 +8,24 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Binder;
+import android.os.SystemClock;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.PixelFormat;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.TextView;
+import android.provider.Settings;
 
 import androidx.core.app.NotificationCompat;
 import androidx.media.session.MediaButtonReceiver;
@@ -73,6 +84,15 @@ public class MediaSessionService extends Service {
     private boolean playbackStateUpdate = false;
     private boolean mediaMetadataUpdate = false;
     private boolean notificationUpdate = false;
+
+    // 🫧 r19 — BURBUJA FLOTANTE (mecanismo PowerTrack v1.0.8): la
+    // bolita ♪ verde que flota SOBRE otras apps mientras suena,
+    // arrastrable, al tocarla abre WinTrack. Requiere el permiso
+    // especial «Mostrar sobre otras apps» (SYSTEM_ALERT_WINDOW).
+    private View burbuja = null;
+    private int burbujaX = -1;
+    private int burbujaY = -1;
+    private boolean burbujaDeseada = false;
 
     private MediaSessionPlugin plugin;
     private MediaSessionCallback callback;
@@ -207,8 +227,129 @@ public class MediaSessionService extends Service {
             Log.w(TAG, "release mediaSession: " + e);
         }
         mediaSession = null;
+        // 🫧 r19: jamás dejar la burbujita huérfana por ahí
+        ocultarBurbuja();
         stopForeground(true);
         stopSelf();
+    }
+
+    // ═════════════════════════════════════════════════════════
+    // 🫧 r19 — BURBUJA FLOTANTE SOBRE OTRAS APPS (port del
+    // mecanismo de PowerTrack v1.0.8, probado en su teléfono):
+    // bolita ♪ verde Winamp con TYPE_APPLICATION_OVERLAY, se
+    // arrastra con el dedo, tap corto → abre WinTrack. Solo con
+    // el permiso «Mostrar sobre otras apps» concedido; sin él,
+    // todo sigue funcionando igual (solo no hay bolita).
+    // ═════════════════════════════════════════════════════════
+
+    /** ¿Tiene el permiso «Mostrar sobre otras apps»? */
+    public boolean permisoEncima() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            return Settings.canDrawOverlays(this);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Muestra la burbujita (si el permiso está concedido). */
+    private void mostrarBurbuja() {
+        if (burbuja != null) return;
+        if (Build.VERSION.SDK_INT < 26) return;
+        if (!permisoEncima()) return;
+        try {
+            final WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm == null) return;
+            final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            final float dens = dm.density;
+            final int lado = Math.round(46f * dens);
+            final TextView tv = new TextView(this);
+            tv.setText("♪");
+            tv.setTextColor(0xFF06120A);
+            tv.setTextSize(20);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setGravity(Gravity.CENTER);
+            GradientDrawable fondo = new GradientDrawable();
+            fondo.setShape(GradientDrawable.OVAL);
+            fondo.setColor(0xFF9EF01A); // verde Winamp de WinTrack
+            fondo.setStroke(Math.round(2f * dens), 0x9906120A);
+            tv.setBackground(fondo);
+            final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                lado, lado,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            if (burbujaX < 0 || burbujaY < 0) {
+                burbujaX = Math.max(0, dm.widthPixels - lado - Math.round(16f * dens));
+                burbujaY = Math.round(90f * dens);
+            }
+            lp.x = burbujaX;
+            lp.y = burbujaY;
+            tv.setOnTouchListener(new View.OnTouchListener() {
+                private float x0 = 0f, y0 = 0f;
+                private int px0 = 0, py0 = 0;
+                private boolean movido = false;
+                private long t0 = 0L;
+                @Override
+                public boolean onTouch(View v, MotionEvent ev) {
+                    switch (ev.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            x0 = ev.getRawX();
+                            y0 = ev.getRawY();
+                            px0 = lp.x;
+                            py0 = lp.y;
+                            movido = false;
+                            t0 = SystemClock.uptimeMillis();
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            float dx = ev.getRawX() - x0;
+                            float dy = ev.getRawY() - y0;
+                            if (Math.abs(dx) > 8f || Math.abs(dy) > 8f) movido = true;
+                            lp.x = px0 + (int) dx;
+                            lp.y = py0 + (int) dy;
+                            try { wm.updateViewLayout(tv, lp); } catch (Throwable ignored) { }
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            burbujaX = lp.x;
+                            burbujaY = lp.y;
+                            if (!movido && (SystemClock.uptimeMillis() - t0) < 500L) abrirApp();
+                            return true;
+                        default:
+                            return false;
+                    }
+                }
+            });
+            wm.addView(tv, lp);
+            burbuja = tv;
+        } catch (Throwable t) {
+            // sin permiso o WindowManager caprichoso: la música
+            // suena igual, solo no hay burbujita — nunca tumbar la app
+            burbuja = null;
+            Log.w(TAG, "mostrarBurbuja (ignorada): " + t);
+        }
+    }
+
+    /** Esconde la burbujita. */
+    private void ocultarBurbuja() {
+        if (burbuja == null) return;
+        try {
+            WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm != null) wm.removeView(burbuja);
+        } catch (Throwable ignored) { }
+        burbuja = null;
+    }
+
+    /** Tap corto en la burbujita → abre WinTrack. */
+    private void abrirApp() {
+        try {
+            Intent abrir = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            if (abrir != null) {
+                abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(abrir);
+            }
+        } catch (Throwable ignored) { }
     }
 
     @Override
@@ -229,6 +370,15 @@ public class MediaSessionService extends Service {
             this.playbackState = playbackState;
             playbackStateUpdate = true;
             possibleActionsUpdate = true;
+            // 🫧 r19: mientras SUENA, la burbujita flota sobre las
+            // demás apps; al pausar/detener se esconde.
+            if (playbackState == PlaybackStateCompat.STATE_PLAYING) {
+                this.burbujaDeseada = true;
+                mostrarBurbuja();
+            } else {
+                this.burbujaDeseada = false;
+                ocultarBurbuja();
+            }
         }
     }
 
