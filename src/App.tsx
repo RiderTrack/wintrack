@@ -37,8 +37,9 @@ function Contenido() {
   const [pestanna, setPestanna] = useState<PestannaId>('inicio')
 
   useEffect(() => {
-    arranqueNativo()
-    pedirPermisoNotificaciones()
+    // arranque a prueba de fallos: nada de acá puede tumbar la app
+    arranqueNativo().catch((e) => console.warn('[arranque] nativo:', e))
+    pedirPermisoNotificaciones().catch((e) => console.warn('[arranque] permisos:', e))
   }, [])
 
   return (

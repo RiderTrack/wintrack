@@ -1,0 +1,76 @@
+name: Diagnóstico arranque (emulador)
+
+# 🔬 Reproduce la instalación real del usuario: baja el APK de
+# releases/latest (el mismo que se instala en el teléfono), lo mete
+# en un emulador Android REAL (runner macOS con aceleración HW),
+# lo abre y captura logcat completo + screenshot.
+#
+# Si la app se cierra al abrir, el "FATAL EXCEPTION" del logcat
+# dice exactamente qué la tumbó (clase, línea, causa).
+# Corre manualmente (workflow_dispatch), no en cada push.
+
+on:
+  workflow_dispatch:
+    inputs:
+      api-level:
+        description: 'Nivel de API del emulador (34 = Android 14)'
+        required: false
+        default: '34'
+
+jobs:
+  repro-crash:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Bajar APK (el mismo que instala el usuario)
+        run: |
+          curl -sL --fail -o WinTrack.apk \
+            https://github.com/RiderTrack/wintrack/releases/latest/download/WinTrack.apk
+          ls -la WinTrack.apk
+          shasum -a 256 WinTrack.apk
+
+      - name: Huella de la firma (control)
+        run: |
+          keytool -printcert -jarfile WinTrack.apk 2>/dev/null | grep -E "Owner|SHA256" | head -4
+
+      - name: Arrancar emulador, instalar y abrir la app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ github.event.inputs.api-level || '34' }}
+          target: google_apis
+          arch: arm64-v8a
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            set -x
+            echo "=== info del emulador ==="
+            adb shell getprop ro.build.version.release
+            adb shell getprop ro.product.model
+            echo "=== instalar APK ==="
+            adb install -r WinTrack.apk
+            adb shell dumpsys package com.wintrack.app | grep -m2 -E "versionName|versionCode"
+            echo "=== abrir la app (am start -W) ==="
+            adb logcat -c
+            adb shell am start -W com.wintrack.app/.MainActivity
+            sleep 25
+            echo "=== ¿el proceso sigue vivo? ==="
+            adb shell pidof com.wintrack.app && echo "VIVO ✅" || echo "MUERTO ❌ — la app se cerró sola"
+            echo "=== screenshot ==="
+            adb exec-out screencap -p > pantalla.png
+            ls -la pantalla.png
+            echo "=== logcat completo ==="
+            adb logcat -d > logcat-completo.txt
+            wc -l logcat-completo.txt
+            echo "=== FATAL EXCEPTION (la traza del crash) ==="
+            grep -n -A 40 "FATAL EXCEPTION" logcat-completo.txt || echo "(sin FATAL EXCEPTION — no crasheó nativamente)"
+            echo "=== líneas del proceso wintrack / AndroidRuntime ==="
+            grep -n -E "AndroidRuntime|E Capacitor|com.wintrack.app" logcat-completo.txt | head -60 || true
+
+      - name: Subir evidencia (logcat + screenshot)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostico-arranque
+          path: |
+            logcat-completo.txt
+            pantalla.png
+          if-no-files-found: ignore

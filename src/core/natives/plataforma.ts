@@ -69,8 +69,10 @@ export async function arranqueNativo(): Promise<void> {
     /* web */
   }
   try {
-    if (esNativo()) GoogleAuth.initialize()
-  } catch {
-    /* sin google-services configurado */
+    if (esNativo()) await GoogleAuth.initialize()
+  } catch (e) {
+    // sin google-services configurado el plugin lanza; es esperable en
+    // modo local — no debe tumbar el arranque de la app.
+    console.warn('[arranque] GoogleAuth.initialize falló (modo local):', e)
   }
 }

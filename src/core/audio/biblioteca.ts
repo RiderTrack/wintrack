@@ -27,17 +27,46 @@ function abrirBD(): Promise<IDBDatabase> {
   })
 }
 
+let bdCorrupta = false
+
+async function operarConBD<T>(
+  modo: IDBTransactionMode,
+  tarea: (tienda: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await abrirBD()
+  return new Promise<T>((resolver, rechazar) => {
+    const tx = db.transaction(TIENDA, modo)
+    const pedido = tarea(tx.objectStore(TIENDA))
+    pedido.onsuccess = () => resolver(pedido.result)
+    pedido.onerror = () => rechazar(pedido.error ?? new Error('Falló la operación en la biblioteca'))
+    tx.oncomplete = () => db.close()
+  })
+}
+
+/** Borra una base corrupta (instalaciones previas dañadas) y la recrea. */
+async function reconstruirBD(): Promise<void> {
+  await new Promise<void>((resolver) => {
+    const pedido = indexedDB.deleteDatabase(NOMBRE_BD)
+    pedido.onsuccess = pedido.onerror = pedido.onblocked = () => resolver()
+  })
+}
+
+/**
+ * operar con auto-reparación: si la base abre corrupta (datos de una
+ * instalación vieja, bloqueo de versión, etc.), se borra y se reintenta
+ * UNA vez — la biblioteca se pierde pero la app arranca.
+ */
 function operar<T>(modo: IDBTransactionMode, tarea: (tienda: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return abrirBD().then(
-    (db) =>
-      new Promise<T>((resolver, rechazar) => {
-        const tx = db.transaction(TIENDA, modo)
-        const pedido = tarea(tx.objectStore(TIENDA))
-        pedido.onsuccess = () => resolver(pedido.result)
-        pedido.onerror = () => rechazar(pedido.error ?? new Error('Falló la operación en la biblioteca'))
-        tx.oncomplete = () => db.close()
-      }),
-  )
+  const intentar = bdCorrupta
+    ? Promise.reject(new Error('biblioteca marcada como corrupta'))
+    : operarConBD(modo, tarea)
+  return intentar.catch(async (e) => {
+    if (bdCorrupta) throw e // ya se intentó reparar: no entrar en loop
+    console.warn('[biblioteca] base corrupta — reconstruyendo:', e)
+    bdCorrupta = true
+    await reconstruirBD()
+    return operarConBD(modo, tarea)
+  })
 }
 
 function nuevoId(): string {
