@@ -4,6 +4,7 @@ import { AuthProvider } from '@/core/auth/useAuth'
 import { ToastProvider } from '@/components/ui/Toast'
 import { Header } from '@/components/layout/Header'
 import { BottomNav } from '@/components/layout/BottomNav'
+import { MiniReproductor } from '@/components/reproductor/MiniReproductor'
 import { DashboardView } from '@/views/DashboardView'
 import { ReproductorView } from '@/views/ReproductorView'
 import { PlaylistView } from '@/views/PlaylistView'
@@ -62,6 +63,9 @@ function Contenido() {
         {pestanna === 'ajustes' && <AjustesView />}
       </main>
       <BottomNav activa={pestanna} alCambiar={setPestanna} />
+      {/* 🎯 mini-reproductor flotante (r18): pastilla sobre la barra
+          mientras suena y no estás en Tocar/Lista (patrón YT Music) */}
+      <MiniReproductor pestanna={pestanna} irA={setPestanna} />
     </div>
   )
 }

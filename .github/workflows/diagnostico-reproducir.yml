@@ -152,6 +152,41 @@ jobs:
           sleep 15
           adb shell pidof com.wintrack.app && echo "VIVO tras play ✅ — no crasheó" || echo "MUERTO tras play ❌ — CRASH REPRODUCIDO"
 
+          # 🔔 r18: verificar la NOTIFICACIÓN de medios (la cortinilla)
+          echo "== NOTIFICACIÓN de medios =="
+          adb shell dumpsys notification --noredact 2>/dev/null | grep -B2 -A8 "com.wintrack.app" | head -40 > notif.txt || true
+          cat notif.txt
+          if grep -q "MediaStyle\|media session\|android.media.session" <(adb shell dumpsys notification --noredact 2>/dev/null); then
+            echo "NOTIFICACIÓN MEDIA PRESENTE ✅"
+          else
+            echo "(sin MediaStyle detectado en dumpsys — revisar a mano)"
+          fi
+          echo "== servicio en foreground =="
+          adb shell dumpsys activity services com.wintrack.app 2>/dev/null | grep -E "foreground|ServiceRecord|isForeground" | head -10 || true
+
+          # 🎯 r18: verificar el MINI-REPRODUCTOR in-app (ir a Inicio y mirar)
+          echo "== MINI-REPRODUCTOR in-app =="
+          adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui-mini1.xml > /dev/null
+          adb shell "input tap $(python3 - <<'EOF'
+          import re
+          xml = open('ui-mini1.xml').read()
+          m = re.search(r'text=\"Inicio\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+          if m:
+              x = (int(m.group(1)) + int(m.group(3))) // 2
+              y = (int(m.group(2)) + int(m.group(4))) // 2
+              print(f'{x} {y}')
+          else:
+              print('1080 2340')
+          EOF
+          )"
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui-mini2.xml > /dev/null
+          if grep -q 'Mini reproductor' ui-mini2.xml; then
+            echo "MINI-REPRODUCTOR PRESENTE ✅ (pastilla flotando en Inicio)"
+          else
+            echo "mini-reproductor NO visible en el dump ❌"
+          fi
+
       - name: Capturar logcat + traza del crash
         if: always()
         run: |
@@ -173,5 +208,6 @@ jobs:
           path: |
             logcat-completo.txt
             ui-*.xml
+            notif.txt
           if-no-files-found: ignore
           retention-days: 30

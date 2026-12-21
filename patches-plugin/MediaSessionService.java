@@ -357,11 +357,27 @@ public class MediaSessionService extends Service {
             notificationBuilder
                     .setContentTitle(title)
                     .setContentText(artist + " - " + album)
-                    .setLargeIcon(artwork);
+                    .setLargeIcon(artwork)
+                    .setOngoing(playbackState == PlaybackStateCompat.STATE_PLAYING);
             try {
-                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+                // 🔧 r18: publicar como FOREGROUND (no notify) — las
+                // notificaciones del servicio en primer plano de tipo
+                // mediaPlayback están EXENTAS del permiso de Android 13+
+                // y nunca quedan tapadas; además así el sistema siempre
+                // muestra los controles de medios del MediaStyle.
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startForeground(NOTIFICATION_ID, notificationBuilder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIFICATION_ID, notificationBuilder.build());
+                }
             } catch (Exception e) {
-                Log.w(TAG, "notify: " + e);
+                // si ya no estamos en foreground (usuario pausó y el
+                // sistema nos bajó), publicar normal como respaldo
+                try {
+                    notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+                } catch (Exception e2) {
+                    Log.w(TAG, "notify respaldo: " + e2);
+                }
             }
             notificationUpdate = false;
         }

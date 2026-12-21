@@ -18,9 +18,15 @@ import { motor } from '@/core/audio/motor'
 //
 // Por qué WebView: Capacitor pausa el <audio> al pausar la
 // actividad SOLO si la app no está sonando; con el servicio de
-// medios activo el audio sigue vivo. La notificación la pone
-// Android solo, sin permisos pedidos al usuario (los de medios
-// son automáticos, no como POST_NOTIFICATIONS).
+// medios activo el audio sigue vivo.
+//
+// 🔔 r18: en Android 13+ las notificaciones del servicio de
+// medios (MediaStyle en primer plano) están EXENTAS del permiso
+// POST_NOTIFICATIONS — salen siempre. Aun así, el permiso se pide
+// CONTEXTO: en el PRIMER play (una sola vez, persistido), porque
+// (a) algunos fabricantes (MIUI etc.) igual la filtran sin permiso
+// y (b) así los avisos de la app también funcionan. NUNCA en el
+// arranque: pedir permiso al abrir crasheaba en r10.
 // ═══════════════════════════════════════════════════════════
 
 let instalado = false
@@ -79,6 +85,29 @@ function motorEstadoPosicion(): number {
   return motor.estado().posicionSeg
 }
 
+// 🔔 permiso de notificaciones: se pide UNA sola vez en el primer
+// play. Persistido en localStorage (independiente de Ajustes para
+// no migrar el esquema): 'ya-pedi' no molesta de nuevo si el
+// usuario lo negó — Android solo lo deja preguntar una vez igual.
+let permisoEnCurso = false
+async function pedirPermisoUnaVez(): Promise<void> {
+  try {
+    if (permisoEnCurso) return
+    if (localStorage.getItem('wt-permiso-notif') === 'pedida') return
+    permisoEnCurso = true
+    localStorage.setItem('wt-permiso-notif', 'pedida')
+    // solo en Android nativo: la web no tiene este permiso separado
+    const { esNativo } = await import('@/core/natives/plataforma')
+    if (!esNativo()) return
+    const { pedirPermisoNotificaciones } = await import('@/core/notificaciones/notificaciones')
+    await pedirPermisoNotificaciones()
+  } catch {
+    /* sin permiso la música suena igual, solo falta la cortinilla */
+  } finally {
+    permisoEnCurso = false
+  }
+}
+
 /** Publica el estado actual del motor en la notificación/lock screen. */
 async function publicarEstado(): Promise<void> {
   const e = motor.estado()
@@ -90,6 +119,11 @@ async function publicarEstado(): Promise<void> {
     await seguro(MediaSession.setPlaybackState({ playbackState: 'none' }))
     return
   }
+  // 🔔 r18: al PRIMER play pedimos el permiso de notificaciones
+  // (contextual, una sola vez): en Android 13+ sin permiso algunos
+  // fabricantes filtran hasta las de medios, y con él también
+  // salen los avisos de la app. Nunca en el arranque (r10).
+  if (e.reproduciendo) void pedirPermisoUnaVez()
   await seguro(
     MediaSession.setMetadata({
       title: e.titulo,
