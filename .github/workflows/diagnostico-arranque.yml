@@ -20,9 +20,14 @@ jobs:
   repro-crash:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Instalar CLI del emulador + system images (KVM)
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          which sdkmanager adb emulator || true
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "emulator" > /dev/null
           sdkmanager "system-images;android-34;google_apis;x86_64" > /dev/null
@@ -41,6 +46,7 @@ jobs:
 
       - name: Arrancar emulador con aceleración HW (KVM)
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           echo "no" | avdmanager create avd -n wt -k "system-images;android-34;google_apis;x86_64" -d pixel_5
           emulator -avd wt -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
             -no-snapshot -camera-back none -camera-front none &
@@ -50,6 +56,7 @@ jobs:
 
       - name: Instalar, abrir, CONCEDER permiso y capturar crash
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           set -x
           adb logcat -c
           adb install -r WinTrack.apk
@@ -68,6 +75,7 @@ jobs:
       - name: Capturar logcat completo + traza del crash
         if: always()
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           adb logcat -d > logcat-completo.txt
           wc -l logcat-completo.txt
           echo "=== FATAL EXCEPTION (traza del crash) ==="
