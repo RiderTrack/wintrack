@@ -12,14 +12,19 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
 import { getFirestore, type Firestore } from 'firebase/firestore'
+import { getStorage, type FirebaseStorage } from 'firebase/storage'
 
+// r13 — el MISMO proyecto de musictrack: WinTrack lee el respaldo
+// de musictrack en la nube (sus canciones con estilo + sus sagas)
+// con la misma cuenta Google. Cliente web = el del APK de
+// musictrack (extraído de su resources.arsc).
 const configFirebase = {
-  apiKey: '',            // ← TU API KEY
-  authDomain: '',        // ← TU_PROYECTO.firebaseapp.com
-  projectId: '',         // ← TU_PROYECTO
-  storageBucket: '',     // ← TU_PROYECTO.appspot.com
-  messagingSenderId: '', // ← sender id
-  appId: '',             // ← app id
+  apiKey: 'AIzaSyBraxE4Ua4j1ekbo0nBu5w_IZ_lHWvlmyA',
+  authDomain: 'musictrack-3b623.firebaseapp.com',
+  projectId: 'musictrack-3b623',
+  storageBucket: 'musictrack-3b623.firebasestorage.app',
+  messagingSenderId: '933357872708',
+  appId: '1:933357872708:web:3f1ac88489c05ce2d3fe11',
 }
 
 /** ¿Hay claves? Si es false, todo lo que toca Firebase se desactiva. */
@@ -43,4 +48,9 @@ export function obtenerAuth(): Auth {
 
 export function obtenerFirestore(): Firestore {
   return getFirestore(obtenerApp())
+}
+
+/** r13 — Firebase Storage: ahí viven los MP3 respaldados de musictrack. */
+export function obtenerStorage(): FirebaseStorage {
+  return getStorage(obtenerApp())
 }

@@ -50,6 +50,15 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # 🏷️ r13 — el aviso in-app de actualización necesita saber qué
+      # release ES este build: estampamos el número (r{run_number+8})
+      # en src/core/build.ts, que compila dentro del bundle.
+      - name: Stamp build number
+        run: |
+          N=$(( ${{ github.run_number }} + 8 ))
+          printf '// CI stamp — no editar a mano (build-apk.yml lo sobreescribe)\nexport const NUMERO_BUILD = %s\n' "$N" > src/core/build.ts
+          cat src/core/build.ts
+
       - name: Build React App
         run: npm run build
 
@@ -146,7 +155,7 @@ jobs:
       - name: Update AndroidManifest permissions
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <application|' "$MANIFEST"
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\n    <application|' "$MANIFEST"
           echo "✅ Permisos en el manifest:" && grep -c "uses-permission" "$MANIFEST"
 
       - name: Set Gradle permissions

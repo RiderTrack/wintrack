@@ -11,6 +11,8 @@ import { HistoriasView } from '@/views/HistoriasView'
 import { BibliotecaView } from '@/views/BibliotecaView'
 import { AjustesView } from '@/views/AjustesView'
 import { arranqueNativo } from '@/core/natives/plataforma'
+import { iniciarSesionMedia } from '@/core/audio/sesionMedia'
+import { BannerActualizacion } from '@/components/actualizacion/BannerActualizacion'
 import type { PestannaId } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
@@ -42,10 +44,14 @@ function Contenido() {
     // al concederlo (r10 y anteriores). Las apps de la familia que
     // funcionan (ridertrack-v2, musictrack) no piden permisos al abrir.
     arranqueNativo().catch((e) => console.warn('[arranque] nativo:', e))
+    // 📻 sesión de medios: notificación con play/pausa/next y la música
+    // viva al abrir otras apps (r13). Web-safe: si no existe, silencio.
+    iniciarSesionMedia().catch((e) => console.warn('[arranque] media:', e))
   }, [])
 
   return (
     <div className="flex min-h-screen flex-col bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <BannerActualizacion />
       <Header />
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 pb-28 pt-5">
         {pestanna === 'inicio' && <DashboardView irA={setPestanna} />}

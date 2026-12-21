@@ -1,5 +1,6 @@
 import { agregarCancion, obtenerBlob, obtenerCancion } from '@/core/audio/biblioteca'
-import type { Cancion } from '@/types'
+import { leerHistorias, guardarHistorias } from '@/core/historias/historias'
+import type { Cancion, Historia } from '@/types'
 
 // ═══════════════════════════════════════════════════════════
 // 📦 PAQUETE — el puente con musictrack.
@@ -16,15 +17,28 @@ import type { Cancion } from '@/types'
 export interface PaqueteAudio {
   app: string // 'wintrack' | 'musictrack'
   tipo: 'paquete-audio'
-  version: 1
+  version: 1 | 2
   fecha: string
   canciones: Array<{
     id?: string
     titulo: string
     artista?: string
     album?: string
+    /** v2 — clasificación (rock, jarana, criolla…). */
+    genero?: string
+    /** v2 — id de la canción en musictrack (idempotencia del puente). */
+    idMt?: string
     duracionSeg?: number
     audioBase64: string
+  }>
+  /** v2 — historias/sagas embebidas (cada capítulo con los ids de
+   *  las canciones del paquete en orden). */
+  historias?: Array<{
+    idMt?: string
+    titulo: string
+    descripcion?: string
+    portada?: string
+    capitulos?: Array<{ titulo: string; texto?: string; idsCanciones?: string[] }>
   }>
 }
 
@@ -61,27 +75,48 @@ function base64ABlob(b64: string): Blob {
 /** Exporta las canciones pedidas como .wintrack.json (se descarga) */
 export async function exportarPaquete(ids: string[]): Promise<number> {
   const canciones: PaqueteAudio['canciones'] = []
+  const idAMt = new Map<string, string>()
   for (const id of ids) {
     const meta = await obtenerCancion(id)
     const blob = await obtenerBlob(id)
     if (!meta || !blob) continue
+    if (meta.idMt) idAMt.set(meta.id, meta.idMt)
     canciones.push({
       id: meta.id,
       titulo: meta.titulo,
       artista: meta.artista,
       album: meta.album,
+      ...(meta.genero ? { genero: meta.genero } : {}),
+      ...(meta.idMt ? { idMt: meta.idMt } : {}),
       duracionSeg: meta.duracionSeg,
       audioBase64: await blobABase64(blob),
     })
   }
   if (canciones.length === 0) throw new Error('No hay canciones para exportar')
 
+  // v2 — historias que usan las canciones exportadas, con el idMt de cada una
+  const exportadas = new Set(ids)
+  const historias = leerHistorias()
+    .filter((h) => h.capitulos.some((c) => c.canciones.some((x) => exportadas.has(x))))
+    .map((h) => ({
+      idMt: h.id.startsWith('mt-') ? h.id.slice(3) : undefined,
+      titulo: h.titulo,
+      descripcion: h.descripcion,
+      portada: h.portada,
+      capitulos: h.capitulos.map((c) => ({
+        titulo: c.titulo,
+        texto: c.texto,
+        idsCanciones: c.canciones.filter((x) => exportadas.has(x)).map((x) => idAMt.get(x) ?? x),
+      })),
+    }))
+
   const paquete: PaqueteAudio = {
     app: 'wintrack',
     tipo: 'paquete-audio',
-    version: 1,
+    version: 2,
     fecha: new Date().toISOString(),
     canciones,
+    ...(historias.length > 0 ? { historias } : {}),
   }
   const hoy = new Date().toISOString().slice(0, 10)
   descargarTexto(`wintrack-paquete-${hoy}.wintrack.json`, JSON.stringify(paquete), 'application/json')
@@ -110,9 +145,40 @@ export async function importarPaquete(archivo: File): Promise<Cancion[]> {
         artista: c.artista,
         album: c.album,
         origen: 'musictrack',
+        ...(c.genero ? { genero: c.genero } : {}),
+        ...(c.idMt ? { idMt: c.idMt } : {}),
       }),
     )
   }
   if (agregadas.length === 0) throw new Error('El paquete no traía canciones válidas')
+
+  // v2 — reconstruir las historias embebidas (solo las de musictrack)
+  if (Array.isArray(paquete.historias) && paquete.historias.length > 0) {
+    const idPorMt = new Map(agregadas.filter((c) => c.idMt).map((c) => [c.idMt as string, c.id]))
+    const nuevas = paquete.historias
+      .map((h): Historia | null => {
+        if (!h.idMt) return null
+        const capitulos = (h.capitulos ?? []).map((c, i) => ({
+          id: `mt-${h.idMt}-${i + 1}`,
+          numero: i + 1,
+          titulo: c.titulo || `Capítulo ${i + 1}`,
+          texto: c.texto ?? '',
+          canciones: (c.idsCanciones ?? []).map((x) => idPorMt.get(x)).filter((x): x is string => Boolean(x)),
+        }))
+        return {
+          id: `mt-${h.idMt}`,
+          titulo: h.titulo || 'Historia de musictrack',
+          descripcion: h.descripcion ?? '',
+          portada: h.portada || '📖',
+          fechaCreacion: Date.now(),
+          capitulos,
+        }
+      })
+      .filter((h): h is Historia => h !== null)
+    if (nuevas.length > 0) {
+      const manuales = leerHistorias().filter((x) => !x.id.startsWith('mt-'))
+      guardarHistorias([...nuevas, ...manuales])
+    }
+  }
   return agregadas
 }

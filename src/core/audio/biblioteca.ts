@@ -105,6 +105,8 @@ function pelar(g: CancionGuardada): Cancion {
     tamanoBytes: g.tamanoBytes,
     agregadoEn: g.agregadoEn,
     origen: g.origen,
+    ...(g.genero ? { genero: g.genero } : {}),
+    ...(g.idMt ? { idMt: g.idMt } : {}),
   }
 }
 
@@ -113,13 +115,17 @@ export interface MetaCancion {
   artista?: string
   album?: string
   origen: OrigenCancion
+  /** Clasificación de la canción (rock, jarana, criolla…). */
+  genero?: string
+  /** Id de la canción en musictrack (para no duplicar en el puente). */
+  idMt?: string
 }
 
 /** Agrega una canción a la biblioteca (sondea duración y calcula kbps) */
 export async function agregarCancion(blob: Blob, meta: MetaCancion): Promise<Cancion> {
   const duracion = await sondearDuracion(blob)
   const guardada: CancionGuardada = {
-    id: nuevoId(),
+    id: meta.idMt ? `mt-${meta.idMt}` : nuevoId(),
     titulo: meta.titulo.trim() || 'Sin título',
     artista: meta.artista?.trim() ?? '',
     album: meta.album?.trim() ?? '',
@@ -128,6 +134,8 @@ export async function agregarCancion(blob: Blob, meta: MetaCancion): Promise<Can
     tamanoBytes: blob.size,
     agregadoEn: Date.now(),
     origen: meta.origen,
+    ...(meta.genero ? { genero: meta.genero } : {}),
+    ...(meta.idMt ? { idMt: meta.idMt } : {}),
     blob,
   }
   await operar('readwrite', (t) => t.put(guardada))

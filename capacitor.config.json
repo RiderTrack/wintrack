@@ -18,6 +18,14 @@
       "backgroundColor": "#0c0f0c",
       "androidSplashResourceName": "splash",
       "showSpinner": false
+    },
+    "GoogleAuth": {
+      "scopes": [
+        "profile",
+        "email"
+      ],
+      "clientId": "933357872708-1m86juq5dnjk0n94h3u8fmovthecl58i.apps.googleusercontent.com",
+      "forceCodeForRefreshToken": true
     }
   }
 }

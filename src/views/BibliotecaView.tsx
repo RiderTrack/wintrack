@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileAudio, Package, Play, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { Cloud, Download, FileAudio, Package, Play, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { motor } from '@/core/audio/motor'
 import { agregarCancion, borrarCancion, listarCanciones } from '@/core/audio/biblioteca'
 import { descargarDeURL } from '@/core/audio/descarga'
 import { exportarPaquete, importarPaquete } from '@/core/historias/paquete'
+import { importarDesdeMusictrack } from '@/core/musictrack/puenteMusictrack'
+import { firebaseConfigurado } from '@/services/firebase'
+import { useAuth } from '@/core/auth/useAuth'
 import { formatearBytes, formatearSegundos } from '@/core/audio/formato'
 import { KPI } from '@/components/ui/KPI'
 import { Boton } from '@/components/ui/Boton'
@@ -33,6 +36,10 @@ export function BibliotecaView({ irA }: { irA: (p: PestannaId) => void }) {
   const [artista, setArtista] = useState('')
   const [busqueda, setBusqueda] = useState('')
   const [porBorrar, setPorBorrar] = useState<string | null>(null)
+  const [generoFiltro, setGeneroFiltro] = useState<string>('')
+  const [importandoNube, setImportandoNube] = useState(false)
+  const [progresoNube, setProgresoNube] = useState('')
+  const { sesion } = useAuth()
   const inputPaquete = useRef<HTMLInputElement>(null)
   const inputArchivos = useRef<HTMLInputElement>(null)
 
@@ -43,9 +50,21 @@ export function BibliotecaView({ irA }: { irA: (p: PestannaId) => void }) {
 
   const filtro = busqueda.trim().toLowerCase()
   const filtradas = useMemo(
-    () => canciones.filter((c) => `${c.titulo} ${c.artista} ${c.album}`.toLowerCase().includes(filtro)),
-    [canciones, filtro],
+    () =>
+      canciones.filter((c) => {
+        const texto = `${c.titulo} ${c.artista} ${c.album} ${c.genero ?? ''}`.toLowerCase()
+        return texto.includes(filtro) && (!generoFiltro || (c.genero ?? '') === generoFiltro)
+      }),
+    [canciones, filtro, generoFiltro],
   )
+  const generos = useMemo(() => {
+    const cuenta = new Map<string, number>()
+    for (const c of canciones) {
+      const g = (c.genero ?? '').trim()
+      if (g) cuenta.set(g, (cuenta.get(g) ?? 0) + 1)
+    }
+    return [...cuenta.entries()].sort((a, b) => b[1] - a[1])
+  }, [canciones])
   const duracionTotal = useMemo(() => canciones.reduce((s, c) => s + c.duracionSeg, 0), [canciones])
   const enDisco = useMemo(() => canciones.reduce((s, c) => s + c.tamanoBytes, 0), [canciones])
 
@@ -116,6 +135,39 @@ export function BibliotecaView({ irA }: { irA: (p: PestannaId) => void }) {
     }
   }
 
+  async function traerDeMusictrack() {
+    if (!sesion) {
+      mostrar('Ingresá con tu cuenta Google primero (Ajustes)', 'info', 3600)
+      return
+    }
+    vibrar()
+    setImportandoNube(true)
+    setProgresoNube('Leyendo tu respaldo de musictrack…')
+    try {
+      const r = await importarDesdeMusictrack(sesion.uid, (p) => {
+        if (p.etapa === 'canciones') setProgresoNube(`Bajando ${p.hecho}/${p.total} — ${p.detalle ?? ''}`)
+        else if (p.etapa === 'historias') setProgresoNube('Creando las historias de tus sagas…')
+        else setProgresoNube('Leyendo tu respaldo de musictrack…')
+      })
+      refrescar()
+      if (r.conError) {
+        mostrar(r.conError, 'info', 4500)
+      } else {
+        const partes: string[] = []
+        partes.push(`${r.cancionesNuevas} nuevas`)
+        if (r.yaEstaban > 0) partes.push(`${r.yaEstaban} ya estaban`)
+        if (r.historias > 0) partes.push(`${r.historias} historias`)
+        if (r.sinAudio > 0) partes.push(`${r.sinAudio} sin MP3 en la nube`)
+        mostrar(`De musictrack: ${partes.join(' · ')}`, 'ok', 4200)
+      }
+    } catch (err) {
+      mostrar(err instanceof Error ? err.message : 'Falló la importación', 'error', 4000)
+    } finally {
+      setImportandoNube(false)
+      setProgresoNube('')
+    }
+  }
+
   function sonarTodo() {
     if (canciones.length === 0) return
     vibrar()
@@ -181,17 +233,65 @@ export function BibliotecaView({ irA }: { irA: (p: PestannaId) => void }) {
       </section>
 
       {/* Importar / exportar */}
-      <section className="grid grid-cols-3 gap-2">
-        <Boton variante="secundario" icono={<FileAudio className="h-4 w-4" />} onClick={() => inputArchivos.current?.click()} disabled={cargando}>
-          Archivos
-        </Boton>
-        <Boton variante="secundario" icono={<Package className="h-4 w-4" />} onClick={() => inputPaquete.current?.click()} disabled={cargando}>
-          Paquete
-        </Boton>
-        <Boton variante="secundario" icono={<Upload className="h-4 w-4" />} onClick={() => void exportar()} disabled={canciones.length === 0}>
-          Exportar
-        </Boton>
+      <section className="space-y-2">
+        {firebaseConfigurado && (
+          <Boton
+            className="w-full"
+            icono={<Cloud className="h-4 w-4" />}
+            onClick={() => void traerDeMusictrack()}
+            cargando={importandoNube}
+            disabled={cargando}
+          >
+            {importandoNube ? progresoNube || 'Trayendo de musictrack…' : 'Traer de musictrack (nube)'}
+          </Boton>
+        )}
+        {importandoNube && progresoNube && (
+          <p className="text-center text-xs text-neutral-400">{progresoNube}</p>
+        )}
+        <div className="grid grid-cols-3 gap-2">
+          <Boton variante="secundario" icono={<FileAudio className="h-4 w-4" />} onClick={() => inputArchivos.current?.click()} disabled={cargando || importandoNube}>
+            Archivos
+          </Boton>
+          <Boton variante="secundario" icono={<Package className="h-4 w-4" />} onClick={() => inputPaquete.current?.click()} disabled={cargando || importandoNube}>
+            Paquete
+          </Boton>
+          <Boton variante="secundario" icono={<Upload className="h-4 w-4" />} onClick={() => void exportar()} disabled={canciones.length === 0 || importandoNube}>
+            Exportar
+          </Boton>
+        </div>
       </section>
+
+      {/* Chips de género (r13) — la clasificación viene de musictrack */}
+      {generos.length > 0 && (
+        <section className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => setGeneroFiltro('')}
+            className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+              generoFiltro === ''
+                ? 'bg-acento text-black'
+                : 'bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700'
+            }`}
+          >
+            Todo ({canciones.length})
+          </button>
+          {generos.map(([g, n]) => (
+            <button
+              key={g}
+              onClick={() => {
+                vibrar()
+                setGeneroFiltro((prev) => (prev === g ? '' : g))
+              }}
+              className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${
+                generoFiltro === g
+                  ? 'bg-acento text-black'
+                  : 'bg-neutral-100 text-neutral-500 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-400 dark:hover:bg-neutral-700'
+              }`}
+            >
+              {g} ({n})
+            </button>
+          ))}
+        </section>
+      )}
       <input ref={inputArchivos} type="file" accept="audio/*" multiple className="hidden" onChange={(ev) => void traerArchivos(ev)} />
       <input ref={inputPaquete} type="file" accept="application/json,.json" className="hidden" onChange={(ev) => void traerPaquete(ev)} />
 
@@ -246,6 +346,7 @@ export function BibliotecaView({ irA }: { irA: (p: PestannaId) => void }) {
                     <span className="block truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{c.titulo}</span>
                     <span className="block truncate text-xs text-neutral-400">
                       {c.artista || '—'} · {formatearSegundos(c.duracionSeg)} · {c.kbps || '?'} kbps · {formatearBytes(c.tamanoBytes)}
+                      {c.genero ? ` · 🎼 ${c.genero}` : ''}
                     </span>
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${chip.clase}`}>

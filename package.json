@@ -1,7 +1,7 @@
 {
   "name": "wintrack",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3300 --host=0.0.0.0",
@@ -21,6 +21,7 @@
     "@capacitor/splash-screen": "^6.0.0",
     "@capacitor/status-bar": "^6.0.0",
     "@codetrix-studio/capacitor-google-auth": "3.3.6",
+    "@jofr/capacitor-media-session": "^4.0.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
     "firebase": "^12.19.0",

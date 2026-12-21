@@ -41,6 +41,11 @@ export interface Cancion {
   tamanoBytes: number
   agregadoEn: number
   origen: OrigenCancion
+  /** r13 — clasificación (rock, jarana, criolla…) — viene del estilo
+   *  de musictrack o se elige al agregar una canción. */
+  genero?: string
+  /** r13 — si vino del puente con musictrack: su id allá (idempotencia). */
+  idMt?: string
 }
 
 /** Capítulo de una historia: narración + sus canciones (ids de la biblioteca) */
