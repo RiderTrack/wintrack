@@ -659,12 +659,9 @@ public class MediaSessionService extends Service {
                 lienzo.drawText("♪", w / 2f, h / 2f + w * 0.16f, pBarras);
                 return;
             }
-            // suena: 4 barras rebotando (onda seno por fase)
+            // suena: 4 barras rebotando (onda seno por fase) — la
+            // altura de cada barra se calcula inline al dibujarla
             final float momento = (getDrawingTime() % 1000L) / 1000f;
-            for (int i = 0; i < 4; i++) {
-                final float fase = fases[i] / 5f;
-                altos[i] = 0.30f + 0.28f * (0.5f + 0.5f * (float) Math.sin((momento + fase) * 2f * (float) Math.PI));
-            }
             pBarras.setStyle(Paint.Style.FILL);
             final float sep = w * 0.055f;
             final float anchoB = (w * 0.62f - sep * 3f) / 4f;
