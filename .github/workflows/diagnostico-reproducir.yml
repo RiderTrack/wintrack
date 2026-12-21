@@ -1,0 +1,177 @@
+name: Diagnóstico reproducir (emulador)
+
+# 🔬 Reproduce el crash del usuario: abrir la app, METER UNA CANCIÓN
+# y APRETAR PLAY. Si la app se cierra al tocar, la traza del FATAL
+# EXCEPTION queda grabada (clase, línea, causa completa).
+# Manual: Actions → "Diagnóstico reproducir (emulador)" → Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk:
+        description: 'Release a testear (tag: wintrack-r15, wintrack-r14, ... o latest)'
+        required: false
+        default: 'latest'
+
+jobs:
+  repro-play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Instalar CLI del emulador + system image (KVM)
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > /dev/null
+          echo "KVM disponible:" && ls -la /dev/kvm
+
+      - name: Bajar APK (el mismo binario que instala el usuario)
+        run: |
+          if [ "${{ github.event.inputs.apk }}" = "latest" ] || [ -z "${{ github.event.inputs.apk }}" ]; then
+            URL="https://github.com/${{ github.repository }}/releases/latest/download/WinTrack.apk"
+          else
+            URL="https://github.com/${{ github.repository }}/releases/download/${{ github.event.inputs.apk }}/WinTrack.apk"
+          fi
+          echo "Bajando: $URL"
+          curl -sL --fail -o WinTrack.apk "$URL"
+          ls -la WinTrack.apk
+
+      - name: Preparar canción de prueba en el runner
+        run: |
+          mkdir -p servidor
+          # MP3 de 4 segundos generado con ffmpeg (sine 440Hz) — la app
+          # lo descarga desde el runner via localhost:8000
+          ffmpeg -f lavfi -i "sine=frequency=440:duration=4" -ac 1 -ar 44100 -b:a 48k -y servidor/cancionprueba.mp3 2>&1 | tail -1
+          ls -la servidor/
+          nohup python3 -m http.server 8000 --directory servidor > server.log 2>&1 &
+          sleep 1
+          curl -sI http://localhost:8000/cancionprueba.mp3 | head -3
+
+      - name: Arrancar emulador (API 34, KVM)
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo "no" | avdmanager create avd -n wt -k "system-images;android-34;google_apis;x86_64" -d pixel_5
+          emulator -avd wt -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+            -no-snapshot -camera-back none -camera-front none &
+          adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
+          adb shell getprop ro.build.version.release
+          # host.docker.internal no existe en el emulador: el emulador accede al
+          # host por 10.0.2.2 — probar que la descarga funcione desde adentro
+          adb shell "ping -c1 10.0.2.2 > /dev/null && echo host-accesible" || true
+
+      - name: Instalar APK y abrir la app
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          adb logcat -c
+          adb install -r WinTrack.apk
+          adb shell dumpsys package com.wintrack.app | grep -m2 -E "versionName|versionCode"
+          adb shell am start -W com.wintrack.app/.MainActivity
+          sleep 10
+          adb shell pidof com.wintrack.app && echo "VIVO tras abrir ✅" || echo "MUERTO al abrir ❌"
+
+      - name: Meter canción + apretar PLAY (automatizado por UI)
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          set -x
+          # 1) navegar a Biblioteca (último botón de la barra inferior)
+          adb shell uiautomator dump /sdcard/ui.xml
+          adb pull /sdcard/ui.xml ui-1.xml > /dev/null
+          grep -o 'content-desc="[^"]*"' ui-1.xml | head -30
+
+          # 2) tocar "Biblioteca" en la barra inferior
+          adb shell "input tap $(python3 - <<'EOF'
+          import re
+          xml = open('ui-1.xml').read()
+          m = re.search(r'text=\"Biblioteca\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+          if m:
+              x = (int(m.group(1)) + int(m.group(3))) // 2
+              y = (int(m.group(2)) + int(m.group(4))) // 2
+              print(f'{x} {y}')
+          else:
+              print('1080 2340')
+          EOF
+          )"
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui-2.xml > /dev/null
+
+          # 3) escribir la URL de la canción de prueba (host = 10.0.2.2:8000)
+          adb shell input tap 540 700
+          sleep 1
+          adb shell input text "http://10.0.2.2:8000/cancionprueba.mp3"
+          sleep 1
+
+          # 4) tocar el botón "Descargar y agregar"
+          adb shell "input tap $(python3 - <<'EOF'
+          import re
+          xml = open('ui-2.xml').read()
+          m = re.search(r'text=\"Descargar y agregar\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+          if m:
+              x = (int(m.group(1)) + int(m.group(3))) // 2
+              y = (int(m.group(2)) + int(m.group(4))) // 2
+              print(f'{x} {y}')
+          else:
+              print('540 1050')
+          EOF
+          )"
+          echo "⏳ descargando canción..."
+          sleep 8
+
+          # 5) ir al reproductor y APRETAR PLAY — el momento del crash
+          adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui-3.xml > /dev/null
+          adb shell "input tap $(python3 - <<'EOF'
+          import re
+          xml = open('ui-3.xml').read()
+          m = re.search(r'text=\"Tocar\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+          if m:
+              x = (int(m.group(1)) + int(m.group(3))) // 2
+              y = (int(m.group(2)) + int(m.group(4))) // 2
+              print(f'{x} {y}')
+          else:
+              print('324 2340')
+          EOF
+          )"
+          sleep 3
+          adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml ui-4.xml > /dev/null
+          # botón con aria-label "Reproducir"
+          adb shell "input tap $(python3 - <<'EOF'
+          import re
+          xml = open('ui-4.xml').read()
+          m = re.search(r'content-desc=\"Reproducir\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+          if m:
+              x = (int(m.group(1)) + int(m.group(3))) // 2
+              y = (int(m.group(2)) + int(m.group(4))) // 2
+              print(f'{x} {y}')
+          else:
+              print('-1 -1')
+          EOF
+          )"
+          echo "⏳ esperando reproducción/crash..."
+          sleep 15
+          adb shell pidof com.wintrack.app && echo "VIVO tras play ✅ — no crasheó" || echo "MUERTO tras play ❌ — CRASH REPRODUCIDO"
+
+      - name: Capturar logcat + traza del crash
+        if: always()
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb logcat -d > logcat-completo.txt
+          wc -l logcat-completo.txt
+          echo "════════ FATAL EXCEPTION (traza del crash) ════════"
+          grep -n -A 50 "FATAL EXCEPTION" logcat-completo.txt | head -120 || echo "(sin FATAL EXCEPTION)"
+          echo "════════ RemoteServiceException / ForegroundService ════════"
+          grep -n -B2 -A15 "RemoteServiceException\|ForegroundService\|SecurityException" logcat-completo.txt | head -80 || true
+          echo "════════ MediaSession / Plugin ════════"
+          grep -n -E "MediaSession|mediasession" logcat-completo.txt | head -40 || true
+
+      - name: Subir evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostico-reproducir
+          path: |
+            logcat-completo.txt
+            ui-*.xml
+          if-no-files-found: ignore
+          retention-days: 30
