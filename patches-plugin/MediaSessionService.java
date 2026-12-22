@@ -418,7 +418,10 @@ public class MediaSessionService extends Service {
 
     /** 🎲 r22: lista de presets de EQ que el JS puede empujar. */
     public void fijarPresetsEq(java.util.List<String> nombres) {
-        if (nombres != null && !nombres.isEmpty()) presetsEq = new java.util.ArrayList<>(nombres);
+        // ojo: el campo es final (ArrayList) → se MUTA, no se reasigna
+        if (nombres == null || nombres.isEmpty()) return;
+        presetsEq.clear();
+        presetsEq.addAll(nombres);
     }
 
     /** 🎛️ r21+r22: el JS empuja 🔀/🔁/volumen/preset-EQ para repintar. */
