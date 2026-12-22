@@ -1,5 +1,5 @@
 import { leer, guardar } from '@/core/storage/almacenamiento'
-import { FRECUENCIAS_EQ, leerEQ, guardarEQ, type EstadoEQ } from './ecualizador'
+import { FRECUENCIAS_EQ, PRESETS, leerEQ, guardarEQ, type EstadoEQ } from './ecualizador'
 import { obtenerBlob, obtenerCancion } from './biblioteca'
 import type { Cancion, ModoRepetir } from '@/types'
 
@@ -28,6 +28,8 @@ export interface EstadoMotor {
   balance: number
   aleatorio: boolean
   repetir: ModoRepetir
+  /** 🎲 r22: nombre del preset de EQ activo ('' si Personalizado). */
+  presetEq: string
   kbps: number
   khz: number
   error: string | null
@@ -100,6 +102,7 @@ class MotorAudio {
       balance: this.nodoBalance ? Math.round(this.nodoBalance.pan.value * 100) : 0,
       aleatorio: this.aleatorio,
       repetir: this.repetir,
+      presetEq: this.presetActivo(),
       kbps: this.meta?.kbps ?? 0,
       khz: this.ctx ? Math.round(this.ctx.sampleRate / 1000) : 0,
       error: this.error,
@@ -387,6 +390,42 @@ class MotorAudio {
     this.eq.bandas = FRECUENCIAS_EQ.map((_, i) => bandas[i] ?? 0)
     guardarEQ(this.eq)
     this.aplicarEQ()
+    this.notificar()
+  }
+
+  /** 🎲 r22: ¿las bandas actuales coinciden con algún preset? ('' = no) */
+  private presetActivo(): string {
+    for (const [nombre, bandas] of Object.entries(PRESETS)) {
+      if (
+        this.eq.bandas.length === bandas.length &&
+        this.eq.bandas.every((v, i) => Math.abs(v - bandas[i]) < 0.01)
+      ) {
+        return nombre
+      }
+    }
+    return ''
+  }
+
+  /** 🎲 r22: aplica un preset POR NOMBRE (ficha de la burbujita). */
+  fijarPresetEq(nombre: string): void {
+    if (!(nombre in PRESETS)) return
+    this.aplicarPreset(PRESETS[nombre])
+  }
+
+  /**
+   * 🎲 r22: cicla presets para los ◄ ► del panel de la burbuja.
+   * Desde '' (Personalizado) o un preset salta al vecino en la
+   * dirección dada; la lista es la MISMA que el selector de la
+   * vista (PRESETS de ecualizador.ts).
+   */
+  ciclarPresetEq(direccion: number): void {
+    const nombres = Object.keys(PRESETS)
+    if (nombres.length === 0) return
+    const actual = this.presetActivo()
+    const i = actual ? nombres.indexOf(actual) : -1
+    // desde Personalizado entramos por Plano (el primero)
+    const siguiente = i < 0 ? (direccion >= 0 ? 0 : nombres.length - 1) : (i + direccion + nombres.length) % nombres.length
+    this.aplicarPreset(PRESETS[nombres[siguiente]])
   }
 
   private aplicarEQ(): void {

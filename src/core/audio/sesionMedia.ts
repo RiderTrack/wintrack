@@ -1,5 +1,6 @@
 import { MediaSession } from '@jofr/capacitor-media-session'
 import { motor } from '@/core/audio/motor'
+import { PRESETS } from '@/core/audio/ecualizador'
 
 // ═══════════════════════════════════════════════════════════
 // 📻 SESIÓN DE MEDIOS (r13) — el reproductor "flotante" de verdad:
@@ -34,9 +35,10 @@ let estadoAnterior = ''
 /** 🎛️ r21: última huella de modos enviada al panel de la burbuja. */
 let modosAnteriores = ''
 
-/** Ensambla el MediaSession parcheado con el método setModos (r21). */
+/** Ensambla el MediaSession parcheado con los métodos r21/r22. */
 type MediaSessionConModos = typeof MediaSession & {
-  setModos: (opciones: { aleatorio: boolean; repetir: string; volumen: number }) => Promise<void>
+  setModos: (opciones: { aleatorio: boolean; repetir: string; volumen: number; presetEq: string }) => Promise<void>
+  fijarPresetsEq: (opciones: { presets: string[] }) => Promise<void>
 }
 
 type Suscriptor = (estado: string) => void
@@ -77,6 +79,10 @@ async function instalarHandlers(): Promise<void> {
     { accion: 'repeat', fn: () => motor.ciclarRepetir() },
     { accion: 'volumenmas', fn: () => { const e = motor.estado(); motor.fijarVolumen(Math.min(100, e.volumen + 10)) } },
     { accion: 'volumenmenos', fn: () => { const e = motor.estado(); motor.fijarVolumen(Math.max(0, e.volumen - 10)) } },
+    // 🎲 r22: presets de EQ del panel (◄ ►) — el motor aplica y
+    // notifica; publicarEstado empuja el nombre del preset al panel.
+    { accion: 'eqanterior', fn: () => motor.ciclarPresetEq(-1) },
+    { accion: 'eqsiguiente', fn: () => motor.ciclarPresetEq(1) },
   ]
   for (const { accion, fn } of acciones) {
     await seguro(
@@ -93,6 +99,9 @@ async function instalarHandlers(): Promise<void> {
       ),
     )
   }
+  // 🎲 r22: la lista de presets viaja UNA vez al panel (para
+  // ContentDescription y orden estable entre reinstalaciones).
+  await seguro((MediaSession as MediaSessionConModos).fijarPresetsEq({ presets: Object.keys(PRESETS) }))
 }
 
 /** Posición actual del motor (para seek ±10s de la notificación). */
@@ -127,14 +136,14 @@ async function pedirPermisoUnaVez(): Promise<void> {
 async function publicarEstado(): Promise<void> {
   const e = motor.estado()
 
-  // 🎛️ r21: modos del panel PRIMERO y con huella propia — así
-  // alternar 🔀/🔁 o volumen se entera el panel aunque la posición
-  // no se haya movido (p.ej. en pausa) y sin spamear el bridge
-  // cada segundo que avanza la canción.
-  const huellaModos = `${e.aleatorio}|${e.repetir}|${e.volumen}`
+  // 🎛️ r21+r22: modos del panel PRIMERO y con huella propia — así
+  // alternar 🔀/🔁, el volumen o el preset de EQ se entera el
+  // panel aunque la posición no se haya movido (p.ej. en pausa)
+  // y sin spamear el bridge cada segundo que avanza la canción.
+  const huellaModos = `${e.aleatorio}|${e.repetir}|${e.volumen}|${e.presetEq}`
   if (huellaModos !== modosAnteriores) {
     modosAnteriores = huellaModos
-    void publicarModos(e.aleatorio, e.repetir, e.volumen)
+    void publicarModos(e.aleatorio, e.repetir, e.volumen, e.presetEq)
   }
 
   const huella = `${e.idCancion}|${e.reproduciendo}|${Math.floor(e.posicionSeg)}`
@@ -187,15 +196,16 @@ export function suscribirSesionMedia(cb: Suscriptor): () => void {
 }
 
 /**
- * 🎛️ r21: empuja los modos del motor al panel de la burbujita
- * (🔀 aleatorio, 🔁 repetir, volumen). El plugin Java los recibe
- * con setModos() y repinta el panel al instante.
+ * 🎛️ r21+r22: empuja los modos del motor al panel de la burbujita
+ * (🔀 aleatorio, 🔁 repetir, volumen, preset de EQ). El plugin
+ * Java los recibe con setModos() y repinta el panel al instante.
  */
-async function publicarModos(aleatorio: boolean, repetir: string, volumen: number): Promise<void> {
+async function publicarModos(aleatorio: boolean, repetir: string, volumen: number, presetEq: string): Promise<void> {
   await seguro((MediaSession as MediaSessionConModos).setModos({
     aleatorio,
     repetir,
     volumen: Math.round(volumen),
+    presetEq,
   }))
 }
 

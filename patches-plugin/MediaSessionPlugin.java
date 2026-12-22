@@ -76,6 +76,7 @@ public class MediaSessionPlugin extends Plugin {
             updateServiceMetadata();
             updateServicePlaybackState();
             updateServicePositionState();
+            reenviarModos(); // 🛠️ r22: service nuevo → modos del panel
         }
 
         @Override
@@ -250,21 +251,65 @@ public class MediaSessionPlugin extends Plugin {
     }
 
     // ═════════════════════════════════════════════════════════
-    // 🎛️ r21 — MODOS DEL PANEL DE LA BURBUJITA: el JS empuja
-    // 🔀 aleatorio, 🔁 repetir y volumen para que el panel nativo
-    // repinte al instante (no van a la notificación: eso lo sigue
-    // manejando possibleActions del service, fijo).
+    // 🎛️ r21/r22 — MODOS DEL PANEL DE LA BURBUJITA: el JS empuja
+    // 🔀 aleatorio, 🔁 repetir, volumen y preset de EQ para que
+    // el panel nativo repinte al instante (no van a la notificación:
+    // eso lo sigue manejando possibleActions del service, fijo).
+    // Últimos modos guardados: al (re)conectar el servicio se
+    // reenvían (el service arranca con los campos por defecto).
     // ═════════════════════════════════════════════════════════
+    private boolean ultimoAleatorio = false;
+    private String ultimoRepetir = "off";
+    private int ultimoVolumen = -1;
+    private String ultimoPresetEq = "";
+    private java.util.List<String> presetsEq = new java.util.ArrayList<>();
+
     @PluginMethod
     public void setModos(PluginCall call) {
         boolean aleatorio = call.getBoolean("aleatorio", false);
         String repetir = call.getString("repetir", "off");
         int volumen = (int) Math.round(call.getDouble("volumen", 50.0));
+        String presetEq = call.getString("presetEq", "");
+
+        ultimoAleatorio = aleatorio;
+        ultimoRepetir = repetir == null ? "off" : repetir;
+        ultimoVolumen = volumen;
+        ultimoPresetEq = presetEq == null ? "" : presetEq;
 
         if (service != null) {
-            service.setModos(aleatorio, repetir, volumen);
+            service.setModos(aleatorio, ultimoRepetir, volumen, ultimoPresetEq);
         }
         call.resolve();
+    }
+
+    /** 🎲 r22: la lista de presets viaja una vez desde el JS. */
+    @PluginMethod
+    public void fijarPresetsEq(PluginCall call) {
+        JSArray arr = call.getArray("presets");
+        if (arr != null) {
+            try {
+                java.util.List<String> nombres = new java.util.ArrayList<>();
+                for (Object o : arr.toList()) {
+                    if (o != null) nombres.add(String.valueOf(o));
+                }
+                if (!nombres.isEmpty()) presetsEq = nombres;
+            } catch (Exception e) {
+                Log.w(TAG, "fijarPresetsEq: " + e);
+            }
+        }
+        if (service != null) service.fijarPresetsEq(presetsEq);
+        call.resolve();
+    }
+
+    /** 🛠️ r22: reenvía los últimos modos tras (re)conectar el service. */
+    private void reenviarModos() {
+        if (service == null) return;
+        try {
+            if (!presetsEq.isEmpty()) service.fijarPresetsEq(presetsEq);
+            if (ultimoVolumen >= 0) service.setModos(ultimoAleatorio, ultimoRepetir, ultimoVolumen, ultimoPresetEq);
+        } catch (Throwable t) {
+            Log.w(TAG, "reenviarModos: " + t);
+        }
     }
 
     public boolean hasActionHandler(String action) {

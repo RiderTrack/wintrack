@@ -112,6 +112,10 @@ public class MediaSessionService extends Service {
     private int volumenActual = -1;
     private boolean modoAleatorio = false;
     private String modoRepetir = "off";
+    /** 🎲 r22 — fila EQ del panel: preset activo + lista que manda el JS. */
+    private String presetEq = "";
+    private final java.util.List<String> presetsEq = new java.util.ArrayList<>();
+    private TextView panelTextoEq = null;
     /** r21: el UP que abre/cierra el panel también dispara un
      * ACTION_OUTSIDE → sin esta guarda, el mismo toque contaría
      * doble (guerra de toggles). */
@@ -407,14 +411,25 @@ public class MediaSessionService extends Service {
         if (panelTextoVolumen != null) {
             panelTextoVolumen.setText(volumenActual >= 0 ? "VOL " + volumenActual + "%" : "VOL");
         }
+        if (panelTextoEq != null) {
+            panelTextoEq.setText(presetEq.isEmpty() ? "EQ Personalizado" : "EQ " + presetEq);
+        }
     }
 
-    /** 🎛️ r21: el JS empuja 🔀/🔁/volumen para repintar el panel. */
-    public void setModos(boolean aleatorio, String repetir, int volumen) {
+    /** 🎲 r22: lista de presets de EQ que el JS puede empujar. */
+    public void fijarPresetsEq(java.util.List<String> nombres) {
+        if (nombres != null && !nombres.isEmpty()) presetsEq = new java.util.ArrayList<>(nombres);
+    }
+
+    /** 🎛️ r21+r22: el JS empuja 🔀/🔁/volumen/preset-EQ para repintar. */
+    public void setModos(boolean aleatorio, String repetir, int volumen, String presetEq) {
         this.modoAleatorio = aleatorio;
         this.modoRepetir = repetir == null ? "off" : repetir;
         this.volumenActual = Math.max(0, Math.min(100, volumen));
-        refrescarModosPanel();
+        this.presetEq = presetEq == null ? "" : presetEq;
+        enHiloPrincipal(new Runnable() {
+            @Override public void run() { refrescarModosPanel(); }
+        });
     }
 
     /** Despliega el panel anclado a la bolita. */
@@ -496,12 +511,34 @@ public class MediaSessionService extends Service {
             filaBotones.addView(bNext);
             filaBotones.addView(panelBotonRepetir);
 
+            // — fila 4: EQ ◄ preset ► —
+            LinearLayout filaEq = new LinearLayout(this);
+            filaEq.setOrientation(LinearLayout.HORIZONTAL);
+            filaEq.setGravity(Gravity.CENTER);
+            TextView bEqAnt = botonPanel("◄", "Preset anterior", new Runnable() { @Override public void run() { accionBurbuja("eqanterior"); } });
+            bEqAnt.setTextSize(11);
+            panelTextoEq = new TextView(this);
+            panelTextoEq.setTextColor(0xCC9EF01A);
+            panelTextoEq.setTextSize(11);
+            panelTextoEq.setTypeface(Typeface.DEFAULT_BOLD);
+            panelTextoEq.setGravity(Gravity.CENTER);
+            panelTextoEq.setSingleLine(true);
+            panelTextoEq.setText(presetEq.isEmpty() ? "EQ Personalizado" : "EQ " + presetEq);
+            LinearLayout.LayoutParams lpEq = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lpEq.setMarginStart(Math.round(10f * dens));
+            lpEq.setMarginEnd(Math.round(10f * dens));
+            filaEq.addView(bEqAnt);
+            filaEq.addView(panelTextoEq, lpEq);
+            TextView bEqSig = botonPanel("►", "Preset siguiente", new Runnable() { @Override public void run() { accionBurbuja("eqsiguiente"); } });
+            bEqSig.setTextSize(11);
+            filaEq.addView(bEqSig);
+
             // — fila 3: volumen − VOL% + —
             LinearLayout filaVolumen = new LinearLayout(this);
             filaVolumen.setOrientation(LinearLayout.HORIZONTAL);
             filaVolumen.setGravity(Gravity.CENTER);
             TextView bVolMenos = botonPanel("−", "Bajar volumen", new Runnable() { @Override public void run() { accionBurbuja("volumenmenos"); } });
-            bVolMenos.setTextSize(16);
+            bVolMenos.setTextSize(13);
             panelTextoVolumen = new TextView(this);
             panelTextoVolumen.setTextColor(0xCC9EF01A);
             panelTextoVolumen.setTextSize(12);
@@ -514,7 +551,7 @@ public class MediaSessionService extends Service {
             filaVolumen.addView(bVolMenos);
             filaVolumen.addView(panelTextoVolumen, lpVol);
             TextView bVolMas = botonPanel("+", "Subir volumen", new Runnable() { @Override public void run() { accionBurbuja("volumenmas"); } });
-            bVolMas.setTextSize(16);
+            bVolMas.setTextSize(13);
             filaVolumen.addView(bVolMas);
 
             // — raíz vertical de 3 filas —
@@ -533,26 +570,29 @@ public class MediaSessionService extends Service {
             margen3.topMargin = Math.round(8f * dens);
             raiz.addView(fila1);
             raiz.addView(filaBotones, margen2);
-            raiz.addView(filaVolumen, margen3);
+            raiz.addView(filaEq, margen3);
+            LinearLayout.LayoutParams margen4 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            margen4.topMargin = Math.round(8f * dens);
+            raiz.addView(filaVolumen, margen4);
 
             WindowManager.LayoutParams lpPanel = new WindowManager.LayoutParams(
-                Math.round(280f * dens), WindowManager.LayoutParams.WRAP_CONTENT,
+                Math.round(264f * dens), WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
             lpPanel.gravity = Gravity.TOP | Gravity.START;
-            lpPanel.x = burbujaX + Math.round(54f * dens);
+            lpPanel.x = burbujaX + Math.round(50f * dens);
             lpPanel.y = burbujaY + Math.round(4f * dens);
             // clamp horizontal: que el panel nunca se salga de la pantalla
             try {
-                int anchoEst = Math.round(280f * dens);
+                int anchoEst = Math.round(264f * dens);
                 if (lpPanel.x + anchoEst > dm.widthPixels) {
-                    lpPanel.x = Math.max(0, burbujaX - anchoEst - Math.round(54f * dens));
+                    lpPanel.x = Math.max(0, burbujaX - anchoEst - Math.round(50f * dens));
                 }
-                if (lpPanel.y + Math.round(200f * dens) > dm.heightPixels) {
-                    lpPanel.y = Math.max(0, dm.heightPixels - Math.round(210f * dens));
+                if (lpPanel.y + Math.round(230f * dens) > dm.heightPixels) {
+                    lpPanel.y = Math.max(0, dm.heightPixels - Math.round(240f * dens));
                 }
             } catch (Throwable ignored) { }
             raiz.setOnTouchListener(new View.OnTouchListener() {
@@ -598,6 +638,7 @@ public class MediaSessionService extends Service {
         panelBotonAleatorio = null;
         panelBotonRepetir = null;
         panelTextoVolumen = null;
+        panelTextoEq = null;
     }
 
     /** Al arrastrar la bolita: el panel la sigue. */
@@ -609,14 +650,14 @@ public class MediaSessionService extends Service {
             WindowManager.LayoutParams lpP = (WindowManager.LayoutParams) panel.getLayoutParams();
             final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             final float dens = dm.density;
-            lpP.x = burbujaX + Math.round(54f * dens);
+            lpP.x = burbujaX + Math.round(50f * dens);
             lpP.y = burbujaY + Math.round(4f * dens);
-            int anchoEst = Math.round(280f * dens);
+            int anchoEst = Math.round(264f * dens);
             if (lpP.x + anchoEst > dm.widthPixels) {
-                lpP.x = Math.max(0, burbujaX - anchoEst - Math.round(54f * dens));
+                lpP.x = Math.max(0, burbujaX - anchoEst - Math.round(50f * dens));
             }
-            if (lpP.y + Math.round(200f * dens) > dm.heightPixels) {
-                lpP.y = Math.max(0, dm.heightPixels - Math.round(210f * dens));
+            if (lpP.y + Math.round(230f * dens) > dm.heightPixels) {
+                lpP.y = Math.max(0, dm.heightPixels - Math.round(240f * dens));
             }
             wm.updateViewLayout(panel, lpP);
         } catch (Throwable ignored) { }
@@ -629,8 +670,11 @@ public class MediaSessionService extends Service {
      */
     private void accionBurbuja(final String accion) {
         final MediaSessionPlugin p = plugin;
+        // 🛠️ r22: blindaje total — NINGÚN botón puede tumbar la
+        // app; cada camino abajo ya tiene su propio try/catch
+        // (el Runnable y el plan B sin plugin).
         if (p != null) {
-            hiloPrincipal.post(new Runnable() {
+                hiloPrincipal.post(new Runnable() {
                 @Override public void run() {
                     try {
                         if (p.hasActionHandler(accion)) p.actionCallback(accion);
@@ -663,15 +707,16 @@ public class MediaSessionService extends Service {
         b.setText(simbolo);
         b.setTextColor(0xFF9EF01A);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextSize(18);
+        b.setTextSize(15);
         b.setGravity(Gravity.CENTER);
         b.setContentDescription(desc);
         GradientDrawable fondoB = new GradientDrawable();
         fondoB.setShape(GradientDrawable.OVAL);
         fondoB.setColor(0x339EF01A);
-        fondoB.setStroke(Math.round(1.5f * dens()), 0x809EF01A);
+        fondoB.setStroke(Math.round(1f * dens()), 0x809EF01A);
         b.setBackground(fondoB);
-        b.setPadding(Math.round(10f * dens()), Math.round(6f * dens()), Math.round(10f * dens()), Math.round(6f * dens()));
+        // 🎲 r22: más chiquitos y elegantes — círculo fino
+        b.setPadding(Math.round(7f * dens()), Math.round(4f * dens()), Math.round(7f * dens()), Math.round(4f * dens()));
         b.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent ev) {
@@ -679,7 +724,7 @@ public class MediaSessionService extends Service {
                 // jamás recibiría el UP (se lo queda el panel)
                 if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                     v.performClick();
-                    alTocar.run();
+                    try { alTocar.run(); } catch (Throwable t) { Log.w(TAG, "botón panel: " + t); }
                     // mantener el panel vivo 6s más tras cada uso
                     hiloPrincipal.removeCallbacks(cerrarPanelAuto);
                     hiloPrincipal.postDelayed(cerrarPanelAuto, 6000L);
@@ -693,6 +738,27 @@ public class MediaSessionService extends Service {
     private float dens() {
         try { return getResources().getDisplayMetrics().density; }
         catch (Throwable t) { return 2.5f; }
+    }
+
+    /**
+     * 🛠️ r22 — FIX CRASH: los @PluginMethod del bridge llegan por
+     * el HandlerThread «CapacitorPlugins» de Capacitor, NO por el
+     * hilo principal. En r21 setPlaybackState/setModos/setTitle
+     * tocaban vistas desde ese hilo → CalledFromWrongThreadException
+     * → moría el PROCESO (la app entera) al apretar cualquier
+     * botón del panel. Regla: toda operación de vistas pasa por
+     * acá; si ya estamos en el principal, directo.
+     */
+    private void enHiloPrincipal(Runnable r) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            try { r.run(); } catch (Throwable t) { Log.w(TAG, "op vista (main): " + t); }
+        } else {
+            hiloPrincipal.post(new Runnable() {
+                @Override public void run() {
+                    try { r.run(); } catch (Throwable t) { Log.w(TAG, "op vista: " + t); }
+                }
+            });
+        }
     }
 
     // ═════════════════════════════════════════════════════════
@@ -792,28 +858,31 @@ public class MediaSessionService extends Service {
     }
 
     public void setPlaybackState(int playbackState) {
-        if (this.playbackState != playbackState) {
-            this.playbackState = playbackState;
-            playbackStateUpdate = true;
-            possibleActionsUpdate = true;
-            // 🎛️ r20: mientras SUENA, la burbujita flota sobre las
-            // demás apps; al pausar/detener se esconde.
-            // 🎛️ r21: la burbujita vive mientras haya una sesión de
-            // música (playing O paused) — al pausar SE QUEDA (con la
-            // ♪ quieta) para poder reanudar desde el panel; solo se
-            // esconde al detener (none/stop) o cerrar la notificación.
-            if (playbackState == PlaybackStateCompat.STATE_PLAYING
-                || playbackState == PlaybackStateCompat.STATE_PAUSED) {
-                this.burbujaDeseada = true;
-                mostrarBurbuja();
-                // despertar las barras si venían de pausa
-                if (burbuja instanceof VistaBurbuja) ((VistaBurbuja) burbuja).reanudar();
-            } else {
-                this.burbujaDeseada = false;
-                ocultarBurbuja();
+        if (this.playbackState == playbackState) return;
+        this.playbackState = playbackState;
+        playbackStateUpdate = true;
+        possibleActionsUpdate = true;
+        // 🎛️ r21: la burbujita vive mientras haya una sesión de
+        // música (playing O paused) — al pausar SE QUEDA (con la
+        // ♪ quieta) para poder reanudar desde el panel; solo se
+        // esconde al detener (none/stop) o cerrar la notificación.
+        final boolean conSesion = playbackState == PlaybackStateCompat.STATE_PLAYING
+            || playbackState == PlaybackStateCompat.STATE_PAUSED;
+        this.burbujaDeseada = conSesion;
+        // 🛠️ r22: esto puede llegar por el HandlerThread del
+        // bridge → las vistas SOLO desde el hilo principal.
+        enHiloPrincipal(new Runnable() {
+            @Override public void run() {
+                if (conSesion) {
+                    mostrarBurbuja();
+                    // despertar las barras si venían de pausa
+                    if (burbuja instanceof VistaBurbuja) ((VistaBurbuja) burbuja).reanudar();
+                } else {
+                    ocultarBurbuja();
+                }
+                refrescarBotonPlay();
             }
-            refrescarBotonPlay();
-        }
+        });
     }
 
     public void setTitle(String title)  {
@@ -821,7 +890,10 @@ public class MediaSessionService extends Service {
             this.title = title;
             mediaMetadataUpdate = true;
             notificationUpdate = true;
-            if (panelTitulo != null) panelTitulo.setText(title.isEmpty() ? "WinTrack" : title);
+            final String t = title.isEmpty() ? "WinTrack" : title;
+            enHiloPrincipal(new Runnable() {
+                @Override public void run() { if (panelTitulo != null) panelTitulo.setText(t); }
+            });
         }
     }
 
@@ -830,7 +902,10 @@ public class MediaSessionService extends Service {
             this.artist = artist;
             mediaMetadataUpdate = true;
             notificationUpdate = true;
-            if (panelArtista != null) panelArtista.setText(artist.isEmpty() ? "mini reproductor" : artist);
+            final String a = artist.isEmpty() ? "mini reproductor" : artist;
+            enHiloPrincipal(new Runnable() {
+                @Override public void run() { if (panelArtista != null) panelArtista.setText(a); }
+            });
         }
     }
 
