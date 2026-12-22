@@ -11,7 +11,12 @@
 
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
-import { getFirestore, type Firestore } from 'firebase/firestore'
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentSingleTabManager,
+  type Firestore,
+} from 'firebase/firestore'
 import { getStorage, type FirebaseStorage } from 'firebase/storage'
 
 // r13 — el MISMO proyecto de musictrack: WinTrack lee el respaldo
@@ -46,8 +51,32 @@ export function obtenerAuth(): Auth {
   return getAuth(obtenerApp())
 }
 
+let firestore: Firestore | null = null
+
+/**
+ * r24 — fix "Failed to get document because the client is offline".
+ *
+ * En el WebView de Android (Capacitor) el Firestore por defecto se
+ * queda colgado en "offline": el gestor multi-pestaña (elección de
+ * dueño vía IndexedDB) nunca termina de arrancar — sobre todo con
+ * datos de una instalación que crash-eó varias veces — y si el canal
+ * streaming falla no cae a long-polling solo. Auth funciona porque
+ * es un fetch común, pero Firestore usa su propio canal (WebChannel).
+ *
+ * La combinación que sí funciona en Capacitor:
+ * • persistentSingleTabManager — no hay elección de dueño ni lease
+ *   compartido (en un WebView solo existe "una pestaña").
+ * • experimentalAutoDetectLongPolling — si el streaming no engancha,
+ *   baja solo a long-polling en vez de quedarse offline.
+ */
 export function obtenerFirestore(): Firestore {
-  return getFirestore(obtenerApp())
+  if (!firestore) {
+    firestore = initializeFirestore(obtenerApp(), {
+      localCache: persistentLocalCache({ tabManager: persistentSingleTabManager(undefined) }),
+      experimentalAutoDetectLongPolling: true,
+    })
+  }
+  return firestore
 }
 
 /** r13 — Firebase Storage: ahí viven los MP3 respaldados de musictrack. */

@@ -47,6 +47,45 @@ interface CancionMt {
   estado?: string
 }
 
+/** r24 — ¿el error es de conexión (vale la pena reintentar)? */
+function esErrorConexion(mensaje: string): boolean {
+  return (
+    mensaje.includes('offline') ||
+    mensaje.includes('unavailable') ||
+    mensaje.includes('network') ||
+    mensaje.includes('fetch')
+  )
+}
+
+/** r24 — reintenta UNA vez si el primer intento se cayó por conexión. */
+async function conReintento<T>(leer: () => Promise<T>): Promise<T> {
+  try {
+    return await leer()
+  } catch (e) {
+    const m = (e instanceof Error ? e.message : String(e)).toLowerCase()
+    if (!esErrorConexion(m)) throw e
+    // dejar que el canal de Firestore levante y reintentar una sola vez
+    await new Promise((res) => setTimeout(res, 1500))
+    return leer()
+  }
+}
+
+/** r24 — traduce los errores crudos de Firestore a algo humano. */
+function traducirErrorNube(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e ?? '')
+  const c = String((e as { code?: string })?.code ?? '')
+  if (m.includes('offline') || c.endsWith('unavailable')) {
+    return 'No se pudo conectar con la nube de musictrack — revisá tu internet y tocá de nuevo (si sigue, cerrá y abrí WinTrack)'
+  }
+  if (m.includes('permission') || c.endsWith('permission-denied')) {
+    return 'Tu cuenta no tiene permiso para leer el respaldo — avisame y lo resolvemos juntos'
+  }
+  if (m.toLowerCase().includes('network') || m.toLowerCase().includes('fetch')) {
+    return 'Sin conexión a internet — revisá tus datos o el wifi y reintentá'
+  }
+  return m || 'No se pudo leer la nube de musictrack'
+}
+
 /** Capítulo de saga tal como lo guarda musictrack. */
 interface CapituloMt {
   numero?: number
@@ -152,9 +191,10 @@ export async function importarDesdeMusictrack(
   notificar?.({ etapa: 'claves', hecho: 0, total: 1 })
   let instantanea: Record<string, string> | null = null
   try {
-    instantanea = await leerInstantaneaMt(uid)
+    // r24: reintento si la primera lectura cae por conexión (canal frío)
+    instantanea = await conReintento(() => leerInstantaneaMt(uid))
   } catch (e) {
-    r.conError = e instanceof Error ? e.message : 'No se pudo leer la nube de musictrack'
+    r.conError = traducirErrorNube(e)
     return r
   }
   if (!instantanea) {
