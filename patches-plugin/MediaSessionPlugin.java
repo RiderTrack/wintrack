@@ -249,6 +249,24 @@ public class MediaSessionPlugin extends Plugin {
         if (service != null) service.updatePossibleActions();
     }
 
+    // ═════════════════════════════════════════════════════════
+    // 🎛️ r21 — MODOS DEL PANEL DE LA BURBUJITA: el JS empuja
+    // 🔀 aleatorio, 🔁 repetir y volumen para que el panel nativo
+    // repinte al instante (no van a la notificación: eso lo sigue
+    // manejando possibleActions del service, fijo).
+    // ═════════════════════════════════════════════════════════
+    @PluginMethod
+    public void setModos(PluginCall call) {
+        boolean aleatorio = call.getBoolean("aleatorio", false);
+        String repetir = call.getString("repetir", "off");
+        int volumen = (int) Math.round(call.getDouble("volumen", 50.0));
+
+        if (service != null) {
+            service.setModos(aleatorio, repetir, volumen);
+        }
+        call.resolve();
+    }
+
     public boolean hasActionHandler(String action) {
         PluginCall call = actionHandlers.get(action);
         return call != null && !call.getCallbackId().equals(PluginCall.CALLBACK_ID_DANGLING);

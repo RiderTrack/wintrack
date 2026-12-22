@@ -31,6 +31,13 @@ import { motor } from '@/core/audio/motor'
 
 let instalado = false
 let estadoAnterior = ''
+/** 🎛️ r21: última huella de modos enviada al panel de la burbuja. */
+let modosAnteriores = ''
+
+/** Ensambla el MediaSession parcheado con el método setModos (r21). */
+type MediaSessionConModos = typeof MediaSession & {
+  setModos: (opciones: { aleatorio: boolean; repetir: string; volumen: number }) => Promise<void>
+}
 
 type Suscriptor = (estado: string) => void
 const suscriptores = new Set<Suscriptor>()
@@ -62,6 +69,14 @@ async function instalarHandlers(): Promise<void> {
     { accion: 'seekto', fn: (seg) => { if (typeof seg === 'number') motor.buscar(seg) } },
     { accion: 'seekbackward', fn: () => motor.buscar(Math.max(0, motorEstadoPosicion() - 10)) },
     { accion: 'seekforward', fn: () => motor.buscar(motorEstadoPosicion() + 10) },
+    // 🎛️ r21: botones del PANEL de la burbujita (no salen en la
+    // notificación, possibleActions es fijo en el service) — el
+    // motor notifica y publicarEstado empuja el estado de vuelta
+    // al panel, que repinta 🔀/🔁/VOL al instante.
+    { accion: 'shuffle', fn: () => motor.alternarAleatorio() },
+    { accion: 'repeat', fn: () => motor.ciclarRepetir() },
+    { accion: 'volumenmas', fn: () => { const e = motor.estado(); motor.fijarVolumen(Math.min(100, e.volumen + 10)) } },
+    { accion: 'volumenmenos', fn: () => { const e = motor.estado(); motor.fijarVolumen(Math.max(0, e.volumen - 10)) } },
   ]
   for (const { accion, fn } of acciones) {
     await seguro(
@@ -111,6 +126,17 @@ async function pedirPermisoUnaVez(): Promise<void> {
 /** Publica el estado actual del motor en la notificación/lock screen. */
 async function publicarEstado(): Promise<void> {
   const e = motor.estado()
+
+  // 🎛️ r21: modos del panel PRIMERO y con huella propia — así
+  // alternar 🔀/🔁 o volumen se entera el panel aunque la posición
+  // no se haya movido (p.ej. en pausa) y sin spamear el bridge
+  // cada segundo que avanza la canción.
+  const huellaModos = `${e.aleatorio}|${e.repetir}|${e.volumen}`
+  if (huellaModos !== modosAnteriores) {
+    modosAnteriores = huellaModos
+    void publicarModos(e.aleatorio, e.repetir, e.volumen)
+  }
+
   const huella = `${e.idCancion}|${e.reproduciendo}|${Math.floor(e.posicionSeg)}`
   if (huella === estadoAnterior) return
   estadoAnterior = huella
@@ -158,6 +184,19 @@ export async function detenerSesionMedia(): Promise<void> {
 export function suscribirSesionMedia(cb: Suscriptor): () => void {
   suscriptores.add(cb)
   return () => suscriptores.delete(cb)
+}
+
+/**
+ * 🎛️ r21: empuja los modos del motor al panel de la burbujita
+ * (🔀 aleatorio, 🔁 repetir, volumen). El plugin Java los recibe
+ * con setModos() y repinta el panel al instante.
+ */
+async function publicarModos(aleatorio: boolean, repetir: string, volumen: number): Promise<void> {
+  await seguro((MediaSession as MediaSessionConModos).setModos({
+    aleatorio,
+    repetir,
+    volumen: Math.round(volumen),
+  }))
 }
 
 export function sesionMediaActiva(): boolean {

@@ -16,7 +16,6 @@ import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.Binder;
-import android.os.SystemClock;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -96,21 +95,33 @@ public class MediaSessionService extends Service {
     private int burbujaY = -1;
     private boolean burbujaDeseada = false;
 
-    // 🎛️ r20 — MINI REPRODUCTOR: al tocar la burbujita se despliega
-    // una pastilla con ◀◀ ▶/❚❚ ▶▶ y título/artista con marquesina.
-    // Los botones usan los MISMOS handlers JS que la notificación
-    // (plugin.actionCallback). La bolita ahora dibuja barras de EQ
-    // animadas mientras suena (VistaBurbuja) y ♪ quieta en pausa.
+    // 🎛️ r20/r21 — MINI REPRODUCTOR: al tocar la burbujita se
+    // despliega una pastilla con ◀◀ ▶/❚❚ ▶▶, título/artista,
+    // 🔀 aleatorio, 🔁 repetir y volumen −/+. Los botones usan
+    // los MISMOS handlers JS que la notificación (actionCallback).
+    // La bolita dibuja barras de EQ animadas mientras suena y ♪
+    // quieta en pausa. r21: pausar YA NO esconde la burbuja, y
+    // NUNCA abre la app (el tap es solo del panel).
     private View panel = null;
     private TextView panelTitulo = null;
     private TextView panelArtista = null;
     private TextView panelBotonPlay = null;
+    private TextView panelBotonAleatorio = null;
+    private TextView panelBotonRepetir = null;
+    private TextView panelTextoVolumen = null;
+    private int volumenActual = -1;
+    private boolean modoAleatorio = false;
+    private String modoRepetir = "off";
+    /** r21: el UP que abre/cierra el panel también dispara un
+     * ACTION_OUTSIDE → sin esta guarda, el mismo toque contaría
+     * doble (guerra de toggles). */
+    private boolean tapCerroPanel = false;
+    private final Runnable limpiarTapCerro = new Runnable() {
+        @Override public void run() { tapCerroPanel = false; }
+    };
     private final android.os.Handler hiloPrincipal = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable cerrarPanelAuto = new Runnable() {
         @Override public void run() { ocultarPanel(); }
-    };
-    private final Runnable abrirPorLargo = new Runnable() {
-        @Override public void run() { abrirApp(); }
     };
 
     private MediaSessionPlugin plugin;
@@ -302,7 +313,6 @@ public class MediaSessionService extends Service {
                 private float x0 = 0f, y0 = 0f;
                 private int px0 = 0, py0 = 0;
                 private boolean movido = false;
-                private long t0 = 0L;
                 @Override
                 public boolean onTouch(View v, MotionEvent ev) {
                     switch (ev.getActionMasked()) {
@@ -312,16 +322,11 @@ public class MediaSessionService extends Service {
                             px0 = lp.x;
                             py0 = lp.y;
                             movido = false;
-                            t0 = SystemClock.uptimeMillis();
-                            // 🎛️ r20: sostener >650ms = abrir WinTrack
-                            // (el tap corto ahora despliega el panel)
-                            hiloPrincipal.postDelayed(abrirPorLargo, 650L);
                             return true;
                         case MotionEvent.ACTION_MOVE:
                             float dx = ev.getRawX() - x0;
                             float dy = ev.getRawY() - y0;
                             if (Math.abs(dx) > 8f || Math.abs(dy) > 8f) movido = true;
-                            if (movido) hiloPrincipal.removeCallbacks(abrirPorLargo);
                             lp.x = px0 + (int) dx;
                             lp.y = py0 + (int) dy;
                             try { wm.updateViewLayout(vb, lp); } catch (Throwable ignored) { }
@@ -330,13 +335,12 @@ public class MediaSessionService extends Service {
                         case MotionEvent.ACTION_UP:
                             burbujaX = lp.x;
                             burbujaY = lp.y;
-                            hiloPrincipal.removeCallbacks(abrirPorLargo);
-                            // 🎛️ r20: tap corto → panel del mini reproductor;
-                            // sostener 650ms → abrir WinTrack (como r19)
-                            if (!movido && (SystemClock.uptimeMillis() - t0) < 650L) alternarPanel();
+                            // 🎛️ r21: tap corto → SOLO panel; arrastrar → mover.
+                            // La burbujita NUNCA abre la app (si querés la app,
+                            // la abrís vos del launcher — cero sorpresas).
+                            if (!movido) alternarPanel();
                             return true;
                         case MotionEvent.ACTION_CANCEL:
-                            hiloPrincipal.removeCallbacks(abrirPorLargo);
                             return true;
                         default:
                             return false;
@@ -373,6 +377,7 @@ public class MediaSessionService extends Service {
 
     /** Tap en la burbujita: muestra u oculta el panel. */
     private void alternarPanel() {
+        if (tapCerroPanel) { tapCerroPanel = false; return; }
         if (panel != null) ocultarPanel();
         else mostrarPanel();
     }
@@ -383,6 +388,33 @@ public class MediaSessionService extends Service {
         final boolean suena = playbackState == PlaybackStateCompat.STATE_PLAYING;
         panelBotonPlay.setText(suena ? "❚❚" : "▶");
         panelBotonPlay.setContentDescription(suena ? "Pausar" : "Reproducir");
+    }
+
+    /** 🎛️ r21: repinta 🔀/🔁/VOL del panel según los modos actuales. */
+    private void refrescarModosPanel() {
+        if (panelBotonAleatorio != null) {
+            panelBotonAleatorio.setTextColor(modoAleatorio ? 0xFF06120A : 0xFF9EF01A);
+            panelBotonAleatorio.setBackgroundColor(modoAleatorio ? 0xFF9EF01A : 0x00000000);
+            panelBotonAleatorio.setContentDescription(modoAleatorio ? "Aleatorio activado" : "Aleatorio desactivado");
+        }
+        if (panelBotonRepetir != null) {
+            panelBotonRepetir.setText("uno".equals(modoRepetir) ? "🔂" : "🔁");
+            final boolean repite = !"off".equals(modoRepetir);
+            panelBotonRepetir.setTextColor(repite ? 0xFF06120A : 0xFF9EF01A);
+            panelBotonRepetir.setBackgroundColor(repite ? 0xFF9EF01A : 0x00000000);
+            panelBotonRepetir.setContentDescription("off".equals(modoRepetir) ? "Repetir desactivado" : ("uno".equals(modoRepetir) ? "Repetir esta canción" : "Repetir toda la lista"));
+        }
+        if (panelTextoVolumen != null) {
+            panelTextoVolumen.setText(volumenActual >= 0 ? "VOL " + volumenActual + "%" : "VOL");
+        }
+    }
+
+    /** 🎛️ r21: el JS empuja 🔀/🔁/volumen para repintar el panel. */
+    public void setModos(boolean aleatorio, String repetir, int volumen) {
+        this.modoAleatorio = aleatorio;
+        this.modoRepetir = repetir == null ? "off" : repetir;
+        this.volumenActual = Math.max(0, Math.min(100, volumen));
+        refrescarModosPanel();
     }
 
     /** Despliega el panel anclado a la bolita. */
@@ -396,7 +428,7 @@ public class MediaSessionService extends Service {
             final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             final float dens = dm.density;
 
-            // — fila de texto —
+            // — fila 1: título/artista + ✕ —
             panelTitulo = new TextView(this);
             panelTitulo.setText(title.isEmpty() ? "WinTrack" : title);
             panelTitulo.setTextColor(0xFF9EF01A);
@@ -417,20 +449,6 @@ public class MediaSessionService extends Service {
             filaTexto.addView(panelTitulo, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             filaTexto.addView(panelArtista, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-            // — botones —
-            LinearLayout filaBotones = new LinearLayout(this);
-            filaBotones.setOrientation(LinearLayout.HORIZONTAL);
-            filaBotones.setGravity(Gravity.CENTER);
-
-            TextView bPrev = botonPanel("◀◀", "Anterior", new Runnable() { @Override public void run() { accionBurbuja("previoustrack"); } });
-            panelBotonPlay = botonPanel("▶", "Reproducir", new Runnable() { @Override public void run() { accionBurbuja(playbackState == PlaybackStateCompat.STATE_PLAYING ? "pause" : "play"); } });
-            TextView bNext = botonPanel("▶▶", "Siguiente", new Runnable() { @Override public void run() { accionBurbuja("nexttrack"); } });
-            refrescarBotonPlay();
-
-            filaBotones.addView(bPrev);
-            filaBotones.addView(panelBotonPlay);
-            filaBotones.addView(bNext);
-
             // ✕ para cerrar el panel sin tocar afuera
             TextView bCerrar = new TextView(this);
             bCerrar.setText("✕");
@@ -449,9 +467,59 @@ public class MediaSessionService extends Service {
                 }
             });
 
+            LinearLayout fila1 = new LinearLayout(this);
+            fila1.setOrientation(LinearLayout.HORIZONTAL);
+            fila1.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams lpTexto = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lpTexto.setMarginStart(Math.round(4f * dens));
+            fila1.addView(filaTexto, lpTexto);
+            fila1.addView(bCerrar);
+
+            // — fila 2: 🔀 ◀◀ ▶/❚❚ ▶▶ 🔁 —
+            LinearLayout filaBotones = new LinearLayout(this);
+            filaBotones.setOrientation(LinearLayout.HORIZONTAL);
+            filaBotones.setGravity(Gravity.CENTER);
+
+            panelBotonAleatorio = botonPanel("🔀", "Aleatorio", new Runnable() { @Override public void run() { accionBurbuja("shuffle"); } });
+            panelBotonAleatorio.setTextSize(15);
+            TextView bPrev = botonPanel("◀◀", "Anterior", new Runnable() { @Override public void run() { accionBurbuja("previoustrack"); } });
+            panelBotonPlay = botonPanel("▶", "Reproducir", new Runnable() { @Override public void run() { accionBurbuja(playbackState == PlaybackStateCompat.STATE_PLAYING ? "pause" : "play"); } });
+            TextView bNext = botonPanel("▶▶", "Siguiente", new Runnable() { @Override public void run() { accionBurbuja("nexttrack"); } });
+            panelBotonRepetir = botonPanel("🔁", "Repetir", new Runnable() { @Override public void run() { accionBurbuja("repeat"); } });
+            panelBotonRepetir.setTextSize(15);
+            refrescarBotonPlay();
+            refrescarModosPanel();
+
+            filaBotones.addView(panelBotonAleatorio);
+            filaBotones.addView(bPrev);
+            filaBotones.addView(panelBotonPlay);
+            filaBotones.addView(bNext);
+            filaBotones.addView(panelBotonRepetir);
+
+            // — fila 3: volumen − VOL% + —
+            LinearLayout filaVolumen = new LinearLayout(this);
+            filaVolumen.setOrientation(LinearLayout.HORIZONTAL);
+            filaVolumen.setGravity(Gravity.CENTER);
+            TextView bVolMenos = botonPanel("−", "Bajar volumen", new Runnable() { @Override public void run() { accionBurbuja("volumenmenos"); } });
+            bVolMenos.setTextSize(16);
+            panelTextoVolumen = new TextView(this);
+            panelTextoVolumen.setTextColor(0xCC9EF01A);
+            panelTextoVolumen.setTextSize(12);
+            panelTextoVolumen.setTypeface(Typeface.DEFAULT_BOLD);
+            panelTextoVolumen.setGravity(Gravity.CENTER);
+            panelTextoVolumen.setText(volumenActual >= 0 ? "VOL " + volumenActual + "%" : "VOL");
+            LinearLayout.LayoutParams lpVol = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lpVol.setMarginStart(Math.round(10f * dens));
+            lpVol.setMarginEnd(Math.round(10f * dens));
+            filaVolumen.addView(bVolMenos);
+            filaVolumen.addView(panelTextoVolumen, lpVol);
+            TextView bVolMas = botonPanel("+", "Subir volumen", new Runnable() { @Override public void run() { accionBurbuja("volumenmas"); } });
+            bVolMas.setTextSize(16);
+            filaVolumen.addView(bVolMas);
+
+            // — raíz vertical de 3 filas —
             LinearLayout raiz = new LinearLayout(this);
-            raiz.setOrientation(LinearLayout.HORIZONTAL);
-            raiz.setGravity(Gravity.CENTER_VERTICAL);
+            raiz.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable fondoPanel = new GradientDrawable();
             fondoPanel.setCornerRadius(Math.round(18f * dens));
             fondoPanel.setColor(0xF20A0F08);
@@ -459,44 +527,56 @@ public class MediaSessionService extends Service {
             raiz.setBackground(fondoPanel);
             int pad = Math.round(12f * dens);
             raiz.setPadding(pad, pad, pad, pad);
-            LinearLayout.LayoutParams lpTexto = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            lpTexto.setMarginStart(Math.round(6f * dens));
-            raiz.addView(filaTexto, lpTexto);
-            raiz.addView(filaBotones);
-            raiz.addView(bCerrar);
+            LinearLayout.LayoutParams margen2 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            margen2.topMargin = Math.round(8f * dens);
+            LinearLayout.LayoutParams margen3 = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            margen3.topMargin = Math.round(8f * dens);
+            raiz.addView(fila1);
+            raiz.addView(filaBotones, margen2);
+            raiz.addView(filaVolumen, margen3);
 
             WindowManager.LayoutParams lpPanel = new WindowManager.LayoutParams(
-                Math.round(250f * dens), WindowManager.LayoutParams.WRAP_CONTENT,
+                Math.round(280f * dens), WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                 PixelFormat.TRANSLUCENT);
             lpPanel.gravity = Gravity.TOP | Gravity.START;
-            lpPanel.x = burbujaX + Math.round(70f * dens);
+            lpPanel.x = burbujaX + Math.round(54f * dens);
             lpPanel.y = burbujaY + Math.round(4f * dens);
             // clamp horizontal: que el panel nunca se salga de la pantalla
             try {
-                int anchoEst = Math.round(250f * dens);
+                int anchoEst = Math.round(280f * dens);
                 if (lpPanel.x + anchoEst > dm.widthPixels) {
-                    lpPanel.x = Math.max(0, burbujaX - anchoEst - Math.round(70f * dens));
+                    lpPanel.x = Math.max(0, burbujaX - anchoEst - Math.round(54f * dens));
                 }
-                if (lpPanel.y + Math.round(140f * dens) > dm.heightPixels) {
-                    lpPanel.y = Math.max(0, dm.heightPixels - Math.round(150f * dens));
+                if (lpPanel.y + Math.round(200f * dens) > dm.heightPixels) {
+                    lpPanel.y = Math.max(0, dm.heightPixels - Math.round(210f * dens));
                 }
             } catch (Throwable ignored) { }
             raiz.setOnTouchListener(new View.OnTouchListener() {
                 @Override
                 public boolean onTouch(View v, MotionEvent ev) {
-                    if (ev.getActionMasked() == MotionEvent.ACTION_OUTSIDE) ocultarPanel();
+                    if (ev.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                        // r21 guerra de toggles: si este toque afuera es
+                        // un tap en la burbujita, su UP llegaría después
+                        // y reabriría el panel → marcamos para que
+                        // alternarPanel lo consuma. Los toques en OTRAS
+                        // apps no tienen UP en la burbuja: el flag se
+                        // limpia solo a los 350ms y no molesta.
+                        tapCerroPanel = true;
+                        ocultarPanel();
+                        hiloPrincipal.postDelayed(limpiarTapCerro, 350L);
+                    }
                     return false; // deja pasar los taps a los botones
                 }
-                 });
+            });
 
             wm.addView(raiz, lpPanel);
             panel = raiz;
-            // auto-cierre a los 6s sin interacción (no molesta)
-            hiloPrincipal.postDelayed(cerrarPanelAuto, 6000L);
+            // auto-cierre a los 8s sin interacción (no molesta)
+            hiloPrincipal.postDelayed(cerrarPanelAuto, 8000L);
         } catch (Throwable t) {
             panel = null;
             Log.w(TAG, "mostrarPanel (ignorado): " + t);
@@ -515,6 +595,9 @@ public class MediaSessionService extends Service {
         panelTitulo = null;
         panelArtista = null;
         panelBotonPlay = null;
+        panelBotonAleatorio = null;
+        panelBotonRepetir = null;
+        panelTextoVolumen = null;
     }
 
     /** Al arrastrar la bolita: el panel la sigue. */
@@ -526,14 +609,14 @@ public class MediaSessionService extends Service {
             WindowManager.LayoutParams lpP = (WindowManager.LayoutParams) panel.getLayoutParams();
             final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
             final float dens = dm.density;
-            lpP.x = burbujaX + Math.round(70f * dens);
+            lpP.x = burbujaX + Math.round(54f * dens);
             lpP.y = burbujaY + Math.round(4f * dens);
-            int anchoEst = Math.round(250f * dens);
+            int anchoEst = Math.round(280f * dens);
             if (lpP.x + anchoEst > dm.widthPixels) {
-                lpP.x = Math.max(0, burbujaX - anchoEst - Math.round(70f * dens));
+                lpP.x = Math.max(0, burbujaX - anchoEst - Math.round(54f * dens));
             }
-            if (lpP.y + Math.round(140f * dens) > dm.heightPixels) {
-                lpP.y = Math.max(0, dm.heightPixels - Math.round(150f * dens));
+            if (lpP.y + Math.round(200f * dens) > dm.heightPixels) {
+                lpP.y = Math.max(0, dm.heightPixels - Math.round(210f * dens));
             }
             wm.updateViewLayout(panel, lpP);
         } catch (Throwable ignored) { }
@@ -610,17 +693,6 @@ public class MediaSessionService extends Service {
     private float dens() {
         try { return getResources().getDisplayMetrics().density; }
         catch (Throwable t) { return 2.5f; }
-    }
-
-    /** Sostener la burbujita → abre WinTrack (r20; el tap corto es del panel). */
-    private void abrirApp() {
-        try {
-            Intent abrir = getPackageManager().getLaunchIntentForPackage(getPackageName());
-            if (abrir != null) {
-                abrir.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(abrir);
-            }
-        } catch (Throwable ignored) { }
     }
 
     // ═════════════════════════════════════════════════════════
@@ -726,7 +798,12 @@ public class MediaSessionService extends Service {
             possibleActionsUpdate = true;
             // 🎛️ r20: mientras SUENA, la burbujita flota sobre las
             // demás apps; al pausar/detener se esconde.
-            if (playbackState == PlaybackStateCompat.STATE_PLAYING) {
+            // 🎛️ r21: la burbujita vive mientras haya una sesión de
+            // música (playing O paused) — al pausar SE QUEDA (con la
+            // ♪ quieta) para poder reanudar desde el panel; solo se
+            // esconde al detener (none/stop) o cerrar la notificación.
+            if (playbackState == PlaybackStateCompat.STATE_PLAYING
+                || playbackState == PlaybackStateCompat.STATE_PAUSED) {
                 this.burbujaDeseada = true;
                 mostrarBurbuja();
                 // despertar las barras si venían de pausa
