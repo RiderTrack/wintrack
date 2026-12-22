@@ -55,7 +55,23 @@ Push a `main` → `build-apk.yml`:
 
 - APK **firmado con la clave estable** (`signing/`) → **link directo siempre vigente**: [releases/latest/download/WinTrack.apk](https://github.com/RiderTrack/wintrack/releases/latest/download/WinTrack.apk). Cada build instala encima de la APK anterior, sin desinstalar.
 - También artifact **WinTrack-APK** (descarga con login GitHub) y la web en `docs/` (GitHub Pages).
-- Secret opcional `KEYSTORE_BASE64` (si existe, tiene prioridad sobre `signing/`) y `GOOGLE_SERVICES_JSON` para Firebase.
+- `google-services.json` va en el repo (valores públicos, igual que `firebase.ts`); el secret opcional `GOOGLE_SERVICES_JSON` tiene prioridad si existe, y `KEYSTORE_BASE64` manda sobre `signing/`.
+
+## ☁️ Firebase — conexión con musictrack
+
+WinTrack usa el MISMO proyecto Firebase que musictrack (`musictrack-3b623`) para leer el respaldo en la nube con la misma cuenta Google. El lado de la app ya está completo (clientId en `capacitor.config.json`, `google-services.json` en el repo, claves en `src/services/firebase.ts`).
+
+**Lo único que queda (una vez, desde la consola):** registrar la app Android en Firebase con las huellas del keystore de la CI:
+
+1. [console.firebase.google.com](https://console.firebase.google.com) → proyecto **musictrack-3b623** → ⚙️ *Configuración del proyecto* → *Tus apps*.
+2. Si **no** aparece la app Android `com.wintrack.app`: *Agregar app* → Android → package `com.wintrack.app` → crear. Si ya aparece: elegila.
+3. En *Huella de certificado SHA-1*, agregar las DOS huellas del keystore de la CI:
+   - SHA-1: `BC:49:1B:58:27:EC:66:F7:54:A5:6B:3E:4F:8B:26:A9:6A:FB:F7:DC`
+   - SHA-256: `46:84:26:2E:8F:0F:50:0F:95:AC:42:0E:21:3C:2A:C2:75:2C:AB:7F:F2:81:71:EA:CE:FB:69:BB:5E:F9:3D:64`
+4. (Opcional pero recomendado) Descargar el `google-services.json` REAL desde esa pantalla y guardarlo como secret `GOOGLE_SERVICES_JSON` en GitHub — así también queda el `mobilesdk_app_id` auténtico.
+5. Sin rebuild: el cambio en Google tarda unos minutos en propagar. Después *Ajustes → Ingresar con Google* tiene que entrar directo.
+
+¿Cómo saber si falta este paso? El login dice **"Google no reconoce la app aún: falta el SHA-1 en Firebase"** (antes decía "Something went wrong").
 
 ## ⚠️ Limitaciones conocidas
 

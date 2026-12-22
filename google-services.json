@@ -1,0 +1,34 @@
+{
+  "project_info": {
+    "project_number": "933357872708",
+    "project_id": "musictrack-3b623",
+    "storage_bucket": "musictrack-3b623.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:933357872708:android:cafe19e5f01a4b23",
+        "android_client_info": {
+          "package_name": "com.wintrack.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "933357872708-1m86juq5dnjk0n94h3u8fmovthecl58i.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBraxE4Ua4j1ekbo0nBu5w_IZ_lHWvlmyA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
